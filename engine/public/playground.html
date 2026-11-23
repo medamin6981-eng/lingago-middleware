@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Safinum — Démo multicanale</title>
+<style>
+  :root { --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --bg:#f8fafc; --brand:#0f766e; --warn:#b45309; --err:#b91c1c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:14px 20px; background:#fff; border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; margin:0 12px 0 0; }
+  header .sub { color:var(--muted); font-size:13px; }
+  .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-left:auto; }
+  select, input[type=text] { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  button { font:inherit; padding:7px 12px; border:0; border-radius:6px; background:var(--brand); color:#fff; cursor:pointer; }
+  button.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  main { display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:14px; padding:16px 20px; }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:10px; display:flex; flex-direction:column; height:430px; }
+  .panel h2 { margin:0; padding:10px 12px; font-size:14px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
+  .panel h2 small { color:var(--muted); font-weight:400; }
+  .log { flex:1; overflow:auto; padding:10px 12px; display:flex; flex-direction:column; gap:8px; }
+  .msg { max-width:92%; padding:7px 10px; border-radius:10px; white-space:pre-wrap; }
+  .user { align-self:flex-end; background:#ccfbf1; }
+  .bot { align-self:flex-start; background:#f1f5f9; }
+  .meta { font-size:11px; color:var(--muted); margin-top:3px; }
+  .meta .ko { color:var(--warn); }
+  .opts { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+  .opts button { padding:4px 8px; font-size:12px; background:#fff; color:var(--brand); border:1px solid var(--brand); }
+  .screen { font-family:ui-monospace, "Courier New", monospace; font-size:12.5px; background:#1e293b; color:#bef264; border-radius:6px; padding:8px; }
+  .atm { background:#0c4a6e; color:#e0f2fe; }
+  form { display:flex; gap:6px; padding:10px 12px; border-top:1px solid var(--line); }
+  form input { flex:1; }
+  section.traces { padding:0 20px 30px; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; font-size:12.5px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { background:#f1f5f9; font-weight:600; }
+  td code { font-size:11.5px; }
+  .st-SUCCESS { color:var(--brand); font-weight:600; } .st-FAILED, .st-BLOCKED { color:var(--err); font-weight:600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Safinum · moteur linguistique</h1>
+  <span class="sub">Un seul moteur, un seul compte (demo), six canaux</span>
+  <div class="bar">
+    <label>Langue de départ
+      <select id="lang"><option value="ha">Haoussa</option><option value="fr">Français</option></select>
+    </label>
+    <label>Compte
+      <select id="user"><option value="demo">demo (125 000 FCFA)</option><option value="pauvre">pauvre (1 500 FCFA)</option></select>
+    </label>
+    <button class="ghost" id="reset" type="button">Nouvelles sessions</button>
+  </div>
+</header>
+
+<div class="bar" style="padding:12px 20px 0; margin:0;">
+  <input type="text" id="broadcast" placeholder="Même requête sur tous les canaux, ex. : Aika dubu biyar zuwa Ibrahim" style="flex:1; min-width:280px;">
+  <button id="broadcast-btn" type="button">Envoyer partout</button>
+</div>
+
+<main id="panels"></main>
+
+<section class="traces">
+  <h2 style="font-size:15px;">Journal (format du tableau de bord du jury)</h2>
+  <table>
+    <thead><tr><th>Heure</th><th>Canal</th><th>Langue</th><th>Requête</th><th>Intention</th><th>Paramètres</th><th>Statut</th><th>ms</th><th>Validé linguiste</th></tr></thead>
+    <tbody id="traces"></tbody>
+  </table>
+</section>
+
+<script>
+const CHANNELS = [
+  ["web", "Web banking", "navigateur"],
+  ["mobile", "Application mobile", "boutons"],
+  ["ussd", "USSD *123#", "téléphone basique"],
+  ["sms", "SMS", "texte"],
+  ["atm", "GAB / ATM", "écran + touches"],
+  ["ivr", "Serveur vocal", "texte qui sera lu"]
+];
+let run = Date.now().toString(36);
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+function buildPanels() {
+  $("#panels").innerHTML = CHANNELS.map(([id, title, hint]) => `
+    <div class="panel" data-channel="${id}">
+      <h2>${title} <small>${hint}</small></h2>
+      <div class="log"></div>
+      <form><input type="text" placeholder="${id === "ussd" ? "*123# puis le numéro du choix" : "Écrire un message…"}"><button>Envoyer</button></form>
+    </div>`).join("");
+  document.querySelectorAll(".panel").forEach((panel) => {
+    const input = $("input", panel);
+    $("form", panel).addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (input.value.trim() || panel.dataset.channel === "ussd") send(panel.dataset.channel, input.value || "*123#");
+      input.value = "";
+    });
+  });
+}
+
+function bubble(channel, html, cls) {
+  const log = $(`[data-channel="${channel}"] .log`);
+  const div = document.createElement("div");
+  div.className = `msg ${cls}`;
+  div.innerHTML = html;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+function renderReply(channel, r) {
+  const meta = `<div class="meta">${r.intent ?? "—"} · ${r.status} · ${r.duration_ms} ms${r.validation.linguistically_validated ? "" : ' · <span class="ko">à valider</span>'}</div>`;
+  const opts = r.options.length ? `<div class="opts">${r.options.map((o) => `<button type="button" data-key="${esc(o.key)}">${esc(o.key)}. ${esc(o.label)}</button>`).join("")}</div>` : "";
+  let body;
+  if (channel === "ussd") body = `<div class="screen">${esc(r.rendered.text)}</div><div class="meta">${r.rendered.mode} · ${r.rendered.length}/182 car.${r.rendered.overflow ? ' · <span class="ko">trop long</span>' : ""}</div>`;
+  else if (channel === "sms") body = `${esc(r.rendered.text)}<div class="meta">${r.rendered.segments} SMS</div>`;
+  else if (channel === "atm") body = `<div class="screen atm">${esc(r.rendered.screen)}${r.rendered.buttons.map((b) => `\n[${b.key}] ${esc(b.label)}`).join("")}</div>`;
+  else if (channel === "ivr") body = `🔊 ${esc(r.rendered.speech)}`;
+  else body = esc(r.reply);
+  bubble(channel, body + (channel === "ussd" || channel === "sms" ? "" : opts) + meta, "bot");
+  document.querySelectorAll(`[data-channel="${channel}"] .opts button`).forEach((b) => {
+    b.onclick = () => send(channel, b.dataset.key);
+  });
+}
+
+async function send(channel, text) {
+  bubble(channel, esc(text), "user");
+  try {
+    const res = await fetch("/v1/message", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ session_id: `${run}-${channel}`, channel, text, lang: $("#lang").value, user_id: $("#user").value })
+    });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.error);
+    renderReply(channel, r);
+  } catch (err) {
+    bubble(channel, `Erreur : ${esc(err.message)}`, "bot");
+  }
+  loadTraces();
+}
+
+async function loadTraces() {
+  const rows = await (await fetch("/v1/traces?limit=25")).json();
+  $("#traces").innerHTML = rows.map((t) => `<tr>
+    <td>${t.at.slice(11, 19)}</td><td>${t.channel}</td><td>${t.lang}</td><td>${esc(t.input)}</td>
+    <td>${t.intent ?? "—"}</td><td><code>${esc(JSON.stringify(t.params))}</code></td>
+    <td class="st-${t.status}">${t.status}</td><td>${t.duration_ms}</td>
+    <td>${t.validation.linguistically_validated ? "oui" : "non"}</td></tr>`).join("");
+}
+
+$("#broadcast-btn").onclick = () => {
+  const text = $("#broadcast").value.trim();
+  if (text) CHANNELS.forEach(([id]) => send(id, text));
+};
+$("#broadcast").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#broadcast-btn").click(); });
+$("#reset").onclick = () => { run = Date.now().toString(36); buildPanels(); };
+$("#user").onchange = $("#lang").onchange = () => $("#reset").click();
+
+buildPanels();
+loadTraces();
+</script>
+</body>
+</html>

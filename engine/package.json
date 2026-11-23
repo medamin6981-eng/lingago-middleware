@@ -1,0 +1,17 @@
+{
+  "name": "safinum-moteur-linguistique",
+  "version": "0.1.0",
+  "description": "Couche linguistique réutilisable (haoussa / français) pour services financiers multicanaux — SAFINUM Innovate Challenge 2026, équipe Lingago",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "chat": "node scripts/chat.js",
+    "corpus": "node scripts/export-corpus.js",
+    "test": "node --test"
+  },
+  "license": "MIT"
+}
