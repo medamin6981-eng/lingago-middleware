@@ -9,29 +9,62 @@ import { toHausaWords } from "../nlu/numbers.js";
 
 export const CHANNELS = ["web", "mobile", "ussd", "sms", "atm", "ivr"];
 
-const USSD_MAX = 182;
-const GSM7_SAFE = { "ɗ": "d", "Ɗ": "D", "ƙ": "k", "Ƙ": "K", "ɓ": "b", "Ɓ": "B", "ƴ": "y", "Ƴ": "Y", "’": "'", "«": "\"", "»": "\"" };
+const USSD_MAX = 182; // en SEPTETS GSM-7, pas en caractères
+
+// Alphabet GSM 03.38 : table de base (1 septet) et extension (2 septets).
+const GSM7_BASIC = new Set(
+  "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà"
+);
+const GSM7_EXT = new Set("^{}\\[~]|€\f");
+const GSM7_SUBST = {
+  "ɗ": "d", "Ɗ": "D", "ƙ": "k", "Ƙ": "K", "ɓ": "b", "Ɓ": "B", "ƴ": "y", "Ƴ": "Y",
+  "’": "'", "‘": "'", "«": "\"", "»": "\"", "·": "-", "–": "-", "—": "-", "…": "...", " ": " ", " ": " "
+};
 
 /**
- * Téléphones basiques : les lettres ɗ ƙ ɓ forcent l'encodage UCS-2
- * (70 caractères par SMS au lieu de 160). On les remplace par d/k/b,
- * graphie courante sur téléphone. ⚠ À valider avec le linguiste.
+ * Téléphones basiques : tout caractère hors GSM-7 (ɗ ƙ ɓ, ê, ç…) ferait passer
+ * le message en UCS-2 (limite 70 au lieu de 182). On translittère :
+ * ɗ→d, ƙ→k, ɓ→b (graphie courante sur téléphone), ê→e, ç→c…
+ * ⚠ Choix à valider avec le linguiste.
  */
-export const toGsm7 = (text) =>
-  text
-    .replace(/«\s?/gu, "\"")
-    .replace(/\s?»/gu, "\"")
-    .replace(/[ɗƊƙƘɓƁƴƳ’]/gu, (c) => GSM7_SAFE[c]);
+export function toGsm7(text) {
+  let out = "";
+  for (const ch of String(text).replace(/«\s?/gu, "\"").replace(/\s?»/gu, "\"")) {
+    const c = GSM7_SUBST[ch] ?? ch;
+    if ([...c].every((x) => GSM7_BASIC.has(x) || GSM7_EXT.has(x))) {
+      out += c;
+      continue;
+    }
+    const base = c.normalize("NFD").replace(/\p{M}/gu, "");
+    out += [...base].every((x) => GSM7_BASIC.has(x)) ? base : "?";
+  }
+  return out;
+}
+
+/** Longueur en septets (un « € » ou un « [ » en compte deux). */
+export const septets = (text) => [...text].reduce((n, c) => n + (GSM7_EXT.has(c) ? 2 : 1), 0);
+
+/** Coupe au dernier mot pour tenir en `max` septets, avec « ... ». */
+function fitSeptets(text, max) {
+  if (septets(text) <= max) return text;
+  let cut = text;
+  while (cut.length && septets(`${cut}...`) > max) cut = cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : cut.length - 1);
+  return `${cut}...`;
+}
 
 function ussd(response) {
-  const lines = [response.reply, ...response.options.map((o) => `${o.key}. ${o.label}`)];
-  const text = toGsm7(lines.join("\n"));
+  const options = response.options.map((o) => toGsm7(`${o.key}. ${o.label}`));
+  const optionsBlock = options.join("\n");
+  const room = USSD_MAX - (optionsBlock ? septets(optionsBlock) + 1 : 0);
+  const original = toGsm7(response.reply);
+  const body = fitSeptets(original, Math.max(20, room));
+  const text = [body, optionsBlock].filter(Boolean).join("\n");
   return {
-    // Convention courante des passerelles USSD : CON = la session continue, END = fin.
-    mode: response.state === "IDLE" && response.options.length === 0 ? "END" : "CON",
+    end_session: response.state === "IDLE" && response.options.length === 0,
     text,
-    length: text.length,
-    overflow: text.length > USSD_MAX
+    septets: septets(text),
+    trimmed: body !== original,
+    overflow: septets(text) > USSD_MAX
   };
 }
 

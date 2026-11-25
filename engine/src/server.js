@@ -1,22 +1,35 @@
-// API REST du moteur linguistique (Node.js natif, aucune dépendance).
+// Serveur du moteur linguistique (Node.js natif, aucune dépendance).
 //
-//   POST   /v1/message            { session_id, text, channel, lang?, user_id? }
-//   GET    /v1/traces?limit=50     journal pour le tableau de bord du jury
-//   DELETE /v1/sessions/:id        réinitialise une conversation
-//   GET    /v1/capabilities        langues, canaux, intentions
+//   POST   /middleware             ← appelé par la passerelle SAFINUM (contrat officiel)
+//   POST   /v1/message             notre API directe (page de démo, tests manuels)
+//   GET    /v1/traces?limit=50     journal : intention, paramètres, appels bancaires, durée
+//   GET    /v1/gateway-log         derniers messages bruts reçus de la passerelle
+//   DELETE /v1/sessions/:id        réinitialise une conversation (id = numéro)
 //   GET    /v1/health
 //   GET    /                       page de démonstration multicanale
 //
-// Variables : PORT (3000), BACKEND (mock|safinum), DEFAULT_LANG (ha), TEAM (Lingago)
+// Configuration : fichier engine/.env (voir .env.example)
+//   BACKEND=safinum|mock   SAFINUM_TEAM_KEY=sbx_…   PORT=3000   DEFAULT_LANG=ha
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createEngine } from "./engine.js";
-import { createMockBackend } from "./backend/mock.js";
-import { createSafinumBackend } from "./backend/safinum.js";
-import { CHANNELS } from "./channels/format.js";
-import { LANGS } from "./nlu/index.js";
+
+// Chargement minimal de engine/.env (sans dépendance)
+const ENV_FILE = fileURLToPath(new URL("../.env", import.meta.url));
+if (existsSync(ENV_FILE)) {
+  for (const line of readFileSync(ENV_FILE, "utf8").split(/\r?\n/u)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/u);
+    if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/gu, "");
+  }
+}
+
+const { createEngine } = await import("./engine.js");
+const { createMockBackend } = await import("./backend/mock.js");
+const { createSafinumBackend } = await import("./backend/safinum.js");
+const { handleGatewayTurn, gatewayLog } = await import("./gateway.js");
+const { CHANNELS } = await import("./channels/format.js");
 
 const PORT = Number(process.env.PORT ?? 3000);
 const backend = process.env.BACKEND === "safinum" ? createSafinumBackend() : createMockBackend();
@@ -32,16 +45,18 @@ function send(res, status, body, type = "application/json; charset=utf-8") {
     "content-type": type,
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-    "access-control-allow-headers": "content-type, authorization"
+    "access-control-allow-headers": "content-type, authorization, x-trace-id",
+    // Évite la page d'avertissement de ngrok gratuit
+    "ngrok-skip-browser-warning": "1"
   });
-  res.end(type.startsWith("application/json") ? JSON.stringify(body, null, 2) : body);
+  res.end(type.startsWith("application/json") ? JSON.stringify(body) : body);
 }
 
 async function readJson(req) {
   let raw = "";
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > 10_000) throw Object.assign(new Error("Requête trop longue"), { status: 413 });
+    if (raw.length > 2_000_000) throw Object.assign(new Error("Requête trop longue"), { status: 413 });
   }
   try {
     return raw ? JSON.parse(raw) : {};
@@ -55,15 +70,36 @@ const server = createServer(async (req, res) => {
   try {
     if (req.method === "OPTIONS") return send(res, 204, "");
 
+    // ---- Passerelle SAFINUM --------------------------------------------------
+    if (url.pathname.startsWith("/middleware")) {
+      if (req.method !== "POST") return send(res, 200, { status: "ok", team: process.env.TEAM ?? "Lingago" });
+      const payload = await readJson(req);
+      try {
+        const { body, engine: r } = await handleGatewayTurn(engine, payload);
+        console.log(
+          `[${payload.channel}] ${payload.phone ?? "?"} « ${String(payload.input?.text ?? "").slice(0, 60)} » → ${body.interpretation.intent}` +
+            ` · ${r.status} · tx ${body.transaction.id ?? "-"}/${body.transaction.status} · ${r.bank_calls.length} appel(s) banque · ${r.duration_ms} ms`
+        );
+        return send(res, 200, body);
+      } catch (error) {
+        console.error("Erreur middleware :", error);
+        // Toujours une réponse valide : mieux vaut « non compris » qu'un INVALID_RESPONSE.
+        return send(res, 200, {
+          response: { text: "Service momentanément indisponible. / Sabis ba ya aiki yanzu.", end_session: false, options: [] },
+          interpretation: { intent: "UNKNOWN", parameters: {}, language: "fr" },
+          transaction: { id: null, status: "none" }
+        });
+      }
+    }
+
+    // ---- API directe ------------------------------------------------------------
     if (req.method === "POST" && url.pathname === "/v1/message") {
       const body = await readJson(req);
-      if (typeof body.text !== "string" || typeof body.session_id !== "string") {
-        return send(res, 400, { error: "Champs requis : session_id (texte), text (texte)" });
-      }
+      if (typeof body.text !== "string") return send(res, 400, { error: "Champ requis : text" });
       if (body.channel && !CHANNELS.includes(body.channel)) {
         return send(res, 400, { error: `Canal inconnu. Canaux : ${CHANNELS.join(", ")}` });
       }
-      return send(res, 200, await engine.handle(body));
+      return send(res, 200, await engine.handle({ ...body, user_id: body.user_id ?? body.session_id }));
     }
 
     if (req.method === "GET" && url.pathname === "/v1/traces") {
@@ -71,19 +107,14 @@ const server = createServer(async (req, res) => {
       return send(res, 200, engine.traces().slice(0, limit));
     }
 
+    if (req.method === "GET" && url.pathname === "/v1/gateway-log") {
+      return send(res, 200, gatewayLog);
+    }
+
     const sessionMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)$/u);
     if (req.method === "DELETE" && sessionMatch) {
       engine.resetSession(decodeURIComponent(sessionMatch[1]));
       return send(res, 200, { ok: true });
-    }
-
-    if (req.method === "GET" && url.pathname === "/v1/capabilities") {
-      return send(res, 200, {
-        languages: LANGS,
-        channels: CHANNELS,
-        intents: ["CHECK_BALANCE", "TRANSFER", "CHECK_FEES", "HISTORY", "BUY_AIRTIME", "PAY_BILL", "EXPLAIN_TERM", "CHANGE_LANGUAGE"],
-        backend: backend.name
-      });
     }
 
     if (req.method === "GET" && url.pathname === "/v1/health") {
@@ -103,4 +134,5 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`Moteur Safinum prêt sur http://localhost:${PORT} (backend : ${backend.name})`);
+  console.log(`Middleware pour la passerelle : http://localhost:${PORT}/middleware (à exposer avec cloudflared ou ngrok)`);
 });

@@ -31,18 +31,17 @@ export const TEMPLATES = {
   "history.title": { fr: "Vos dernières opérations :", ha: "Ma'amaloli na kwanan nan:", haValidated: true },
   "history.empty": { fr: "Aucune opération récente.", ha: "Babu wata ma'amala ta kwanan nan.", haValidated: false },
 
-  // Types d'opérations de l'historique
-  "tx.TRANSFER_OUT": { fr: "Transfert envoyé", ha: "Kuɗin da aka aika", haValidated: false },
-  "tx.TRANSFER_IN": { fr: "Transfert reçu", ha: "Kuɗin da aka karɓa", haValidated: true },
-  "tx.MERCHANT": { fr: "Paiement marchand", ha: "Biyan kuɗi ga ɗan kasuwa", haValidated: true },
-  "tx.SALARY": { fr: "Salaire reçu", ha: "Albashin da aka karɓa", haValidated: true },
-  "tx.BILL": { fr: "Facture payée", ha: "Kuɗin da aka biya", haValidated: false },
-  "tx.AIRTIME": { fr: "Achat de crédit", ha: "Sayen katin waya", haValidated: false },
-
-  // Modes de transfert
-  "method.INTERNAL": { fr: "compte Safinum", ha: "asusun Safinum", haValidated: true },
-  "method.MOBILE_MONEY": { fr: "Mobile Money", ha: "Kuɗin waya", haValidated: true },
-  "method.OTHER_BANK": { fr: "autre banque", ha: "wata banki", haValidated: true },
+  // Types d'opérations de l'historique (type SAFINUM + sens)
+  "tx.transfer.out": { fr: "Envoi à", ha: "Aikawa zuwa ga", haValidated: false },
+  "tx.transfer.in": { fr: "Reçu de", ha: "Karɓa daga", haValidated: false },
+  "tx.bill.out": { fr: "Facture", ha: "Biyan kuɗi", haValidated: false },
+  "tx.airtime.out": { fr: "Crédit", ha: "Katin waya", haValidated: false },
+  "tx.withdrawal.out": { fr: "Retrait", ha: "Cire kuɗi", haValidated: false },
+  "tx.deposit.in": { fr: "Dépôt", ha: "Ajiyar kuɗi", haValidated: false },
+  "tx.other": { fr: "Opération", ha: "Ma'amala", haValidated: false },
+  "tx.status.pending": { fr: "en attente", ha: "ana jira", haValidated: false },
+  "tx.status.cancelled": { fr: "annulée", ha: "an soke", haValidated: false },
+  "tx.status.failed": { fr: "échouée", ha: "ba ta yi nasara ba", haValidated: false },
 
   // --- Transfert -------------------------------------------------------------
   "ask.amount.transfer": { fr: "Quel montant voulez-vous envoyer ?", ha: "Nawa kake so ka aika?", haValidated: false },
@@ -72,8 +71,19 @@ export const TEMPLATES = {
     haValidated: true
   },
   "confirm.transfer": {
-    fr: "Vous allez envoyer {amount} à {name} ({phone}) par {method}. Frais : {fees}. Total à débiter : {total}. Confirmez-vous ?",
-    ha: "Za ka aika {amount} zuwa ga {name} ({phone}) ta {method}. Kuɗin sabis: {fees}. Jimlar da za a cire: {total}. Ka tabbatar?",
+    fr: "Vous allez envoyer {amount} à {name} ({phone}). Frais : {fees}. Total à débiter : {total}. Confirmez-vous ?",
+    ha: "Za ka aika {amount} zuwa ga {name} ({phone}). Kuɗin sabis: {fees}. Jimlar da za a cire: {total}. Ka tabbatar?",
+    haValidated: false
+  },
+  "pending.reminder": { fr: "Vous avez une opération en attente.", ha: "Kana da ma'amala da ke jira.", haValidated: false },
+  "already.done": {
+    fr: "Cette opération a déjà été traitée. Aucun nouveau débit n'a été fait.",
+    ha: "An riga an yi wannan ma'amala. Ba a sake cire kuɗi ba.",
+    haValidated: false
+  },
+  "beneficiary.unknown.phone": {
+    fr: "Le numéro {phone} ne correspond à aucun compte. Vérifiez le numéro.",
+    ha: "Lambar {phone} ba ta da asusu. Ka duba lambar.",
     haValidated: false
   },
   "corrected": { fr: "C'est corrigé.", ha: "An gyara.", haValidated: false },
@@ -90,23 +100,19 @@ export const TEMPLATES = {
     haValidated: false
   },
   "fees.quote": {
-    fr: "Pour envoyer {amount} par {method}, les frais sont de {fees}. Total à débiter : {total}.",
-    ha: "Don aika {amount} ta {method}, kuɗin sabis: {fees}. Jimlar da za a cire: {total}.",
-    haValidated: false
-  },
-  "fees.quote.free": {
-    fr: "Pour envoyer {amount} par {method}, il n'y a aucun frais. Total à débiter : {total}.",
-    ha: "Don aika {amount} ta {method}, babu kuɗin sabis (kyauta). Jimlar da za a cire: {total}.",
+    fr: "Pour envoyer {amount}, les frais sont de {fees}. Total à débiter : {total}.",
+    ha: "Don aika {amount}, kuɗin sabis: {fees}. Jimlar da za a cire: {total}.",
     haValidated: false
   },
 
   // --- Crédit téléphonique -----------------------------------------------------
   "ask.amount.airtime": { fr: "Quel montant de crédit voulez-vous acheter ?", ha: "Katin waya na nawa kake so ka saya?", haValidated: false },
   "confirm.airtime": {
-    fr: "Vous allez acheter {amount} de crédit pour le {phone}. Confirmez-vous ?",
-    ha: "Za ka sayi katin waya na {amount} don lambar {phone}. Ka tabbatar?",
+    fr: "Vous allez acheter {amount} de crédit {operator} pour le {phone}. Frais : {fees}. Total à débiter : {total}. Confirmez-vous ?",
+    ha: "Za ka sayi katin waya na {operator} na {amount} don lambar {phone}. Kuɗin sabis: {fees}. Jimlar da za a cire: {total}. Ka tabbatar?",
     haValidated: false
   },
+  "ask.operator": { fr: "Pour quel opérateur ?", ha: "Na wane kamfanin waya?", haValidated: false },
   "airtime.done": {
     fr: "Crédit de {amount} envoyé au {phone}. Référence : {ref}. Nouveau solde : {balance}.",
     ha: "An saya katin waya na {amount} don lambar {phone}. Lambar shaida: {ref}. Sabon ma'aunin asusu: {balance}.",
@@ -118,12 +124,13 @@ export const TEMPLATES = {
   "biller.ENEO": { fr: "Électricité (ENEO)", ha: "Wutar lantarki (ENEO)", haValidated: false },
   "biller.CAMWATER": { fr: "Eau (CAMWATER)", ha: "Ruwa (CAMWATER)", haValidated: false },
   "biller.CANAL": { fr: "Télévision (CANAL+)", ha: "Talabijin (CANAL+)", haValidated: false },
+  "biller.CAMTEL": { fr: "Téléphone fixe (CAMTEL)", ha: "Wayar gida (CAMTEL)", haValidated: false },
+  "ask.amount.bill": { fr: "Quel montant voulez-vous payer pour {biller} ?", ha: "Nawa za ka biya na {biller}?", haValidated: false },
   "confirm.bill": {
-    fr: "Votre facture {biller} est de {amount}. Frais : {fees}. Total à débiter : {total}. Voulez-vous la payer ?",
-    ha: "Kuɗin {biller} da ake bin ka: {amount}. Kuɗin sabis: {fees}. Jimlar da za a cire: {total}. Za ka biya?",
+    fr: "Vous allez payer {amount} pour {biller}. Frais : {fees}. Total à débiter : {total}. Confirmez-vous ?",
+    ha: "Za ka biya {amount} na {biller}. Kuɗin sabis: {fees}. Jimlar da za a cire: {total}. Ka tabbatar?",
     haValidated: false
   },
-  "bill.none": { fr: "Aucune facture {biller} en attente.", ha: "Babu kuɗin {biller} da ake bin ka.", haValidated: false },
   "bill.done": {
     fr: "Facture {biller} payée : {amount}. Référence : {ref}. Nouveau solde : {balance}.",
     ha: "An biya kuɗin {biller}: {amount}. Lambar shaida: {ref}. Sabon ma'aunin asusu: {balance}.",
@@ -143,7 +150,7 @@ export const TEMPLATES = {
     ha: "Mafi yawan adadi a kowane tura kuɗi: {max}.",
     haValidated: false
   },
-  "amount.min": { fr: "Le montant minimum est de {min}.", ha: "Mafi ƙarancin adadi: {min}.", haValidated: false },
+  "amount.min": { fr: "Le montant doit être un nombre entier positif.", ha: "Adadin dole ya zama cikakkiyar lamba fiye da sifiri.", haValidated: false },
   "security.pin": {
     fr: "Attention : ne communiquez jamais votre code PIN, même à la banque. Votre message n'a pas été enregistré.",
     ha: "Hattara: kada ka taɓa bayyana lambar sirrinka (PIN) ga kowa, ko da banki ne. Ba a ajiye saƙonka ba.",

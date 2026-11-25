@@ -64,7 +64,7 @@
 <section class="traces">
   <h2 style="font-size:15px;">Journal (format du tableau de bord du jury)</h2>
   <table>
-    <thead><tr><th>Heure</th><th>Canal</th><th>Langue</th><th>Requête</th><th>Intention</th><th>Paramètres</th><th>Statut</th><th>ms</th><th>Validé linguiste</th></tr></thead>
+    <thead><tr><th>Heure</th><th>Canal</th><th>Langue</th><th>Requête</th><th>Intention</th><th>Paramètres</th><th>Statut</th><th>Opération</th><th>ms</th><th>Validé linguiste</th></tr></thead>
     <tbody id="traces"></tbody>
   </table>
 </section>
@@ -74,9 +74,9 @@ const CHANNELS = [
   ["web", "Web banking", "navigateur"],
   ["mobile", "Application mobile", "boutons"],
   ["ussd", "USSD *123#", "téléphone basique"],
-  ["sms", "SMS", "texte"],
-  ["atm", "GAB / ATM", "écran + touches"],
-  ["ivr", "Serveur vocal", "texte qui sera lu"]
+  ["sms", "SMS (v2 SAFINUM)", "texte"],
+  ["atm", "GAB / ATM (v2)", "écran + touches"],
+  ["ivr", "Serveur vocal (v2)", "texte qui sera lu"]
 ];
 let run = Date.now().toString(36);
 const $ = (s, el = document) => el.querySelector(s);
@@ -109,10 +109,10 @@ function bubble(channel, html, cls) {
 }
 
 function renderReply(channel, r) {
-  const meta = `<div class="meta">${r.intent ?? "—"} · ${r.status} · ${r.duration_ms} ms${r.validation.linguistically_validated ? "" : ' · <span class="ko">à valider</span>'}</div>`;
+  const meta = `<div class="meta">${r.declared_intent} · ${r.status}${r.transaction.id ? ` · ${r.transaction.id} ${r.transaction.status}` : ""} · ${r.duration_ms} ms${r.validation.linguistically_validated ? "" : ' · <span class="ko">à valider</span>'}</div>`;
   const opts = r.options.length ? `<div class="opts">${r.options.map((o) => `<button type="button" data-key="${esc(o.key)}">${esc(o.key)}. ${esc(o.label)}</button>`).join("")}</div>` : "";
   let body;
-  if (channel === "ussd") body = `<div class="screen">${esc(r.rendered.text)}</div><div class="meta">${r.rendered.mode} · ${r.rendered.length}/182 car.${r.rendered.overflow ? ' · <span class="ko">trop long</span>' : ""}</div>`;
+  if (channel === "ussd") body = `<div class="screen">${esc(r.rendered.text)}</div><div class="meta">${r.rendered.end_session ? "END" : "CON"} · ${r.rendered.septets}/182 septets${r.rendered.trimmed ? ' · <span class="ko">raccourci</span>' : ""}</div>`;
   else if (channel === "sms") body = `${esc(r.rendered.text)}<div class="meta">${r.rendered.segments} SMS</div>`;
   else if (channel === "atm") body = `<div class="screen atm">${esc(r.rendered.screen)}${r.rendered.buttons.map((b) => `\n[${b.key}] ${esc(b.label)}`).join("")}</div>`;
   else if (channel === "ivr") body = `🔊 ${esc(r.rendered.speech)}`;
@@ -129,7 +129,7 @@ async function send(channel, text) {
     const res = await fetch("/v1/message", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ session_id: `${run}-${channel}`, channel, text, lang: $("#lang").value, user_id: $("#user").value })
+      body: JSON.stringify({ session_id: `${run}-${channel}`, channel, text, lang: $("#lang").value, user_id: `${$("#user").value}#${run}-${channel}` })
     });
     const r = await res.json();
     if (!res.ok) throw new Error(r.error);
@@ -145,7 +145,7 @@ async function loadTraces() {
   $("#traces").innerHTML = rows.map((t) => `<tr>
     <td>${t.at.slice(11, 19)}</td><td>${t.channel}</td><td>${t.lang}</td><td>${esc(t.input)}</td>
     <td>${t.intent ?? "—"}</td><td><code>${esc(JSON.stringify(t.params))}</code></td>
-    <td class="st-${t.status}">${t.status}</td><td>${t.duration_ms}</td>
+    <td class="st-${t.status}">${t.status}</td><td>${t.transaction.id ? `${t.transaction.id} ${t.transaction.status}` : "—"}</td><td>${t.duration_ms}</td>
     <td>${t.validation.linguistically_validated ? "oui" : "non"}</td></tr>`).join("");
 }
 

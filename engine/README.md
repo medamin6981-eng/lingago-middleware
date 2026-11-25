@@ -17,6 +17,40 @@ npm run corpus       # génère corpus-linguiste.csv à faire relire
 
 La page http://localhost:3000 affiche les 6 canaux côte à côte. Ils utilisent le même moteur et le même compte, et le journal en bas reprend le format du tableau de bord du jury.
 
+## Brancher sur le bac à sable SAFINUM (https://safinum.cm/sandbox/docs)
+
+Ici, notre moteur est la « boîte du milieu » : la passerelle SAFINUM **nous appelle** à chaque tour sur `POST /middleware`, puis nous appelons l'API bancaire.
+
+```bash
+cd engine
+cp .env.example .env                 # puis coller la clé sbx_… dans SAFINUM_TEAM_KEY
+npm run probe -- 2376XXXXXXXX        # vérifie la clé et montre les réponses brutes de l'API
+npm start                            # BACKEND=safinum (lu dans .env)
+cloudflared tunnel --url http://localhost:3000     # dans un 2e terminal → URL https publique
+npm run register -- https://xxxx.trycloudflare.com # déclare /middleware pour ussd, mobile, web
+```
+
+Ensuite, ouvrir https://safinum.cm/sandbox/ussd (ou mobile, web), choisir l'équipe et un compte de test, laisser la langue sur « non précisée », et écrire en haoussa.
+Le panneau « Diagnostics » montre ce que verra le jury.
+Le terminal affiche chaque tour : intention, statut, opération et nombre d'appels bancaires.
+`GET /v1/gateway-log` affiche les messages bruts reçus de la passerelle.
+
+**À refaire à chaque nouvelle URL de tunnel :** `npm run register -- <nouvelle URL>`. Pendant l'évaluation, la configuration est gelée (`CONFIG_LOCKED`) : déclarez l'URL définitive avant.
+
+Règles officielles respectées par le moteur :
+
+| Règle SAFINUM | Comment |
+|---|---|
+| `X-Team-Key` + `X-Trace-Id` sur chaque appel bancaire | `backend/safinum.js` + `context.js` (le trace_id du tour suit tous les appels) |
+| Pas de confirmation dans le tour qui initie | Tour N : `POST /transactions` (en attente) + relecture. Tour N+1 : `/confirm` |
+| Correction avant confirmation | `POST /transactions/{id}/update`, frais recalculés, nouvelle relecture, intention `CORRECTION` |
+| Intentions de la liste officielle uniquement | `STANDARD_INTENTS` dans `engine.js` |
+| USSD : 182 septets, GSM-7 | `channels/format.js` : ɗ→d, ƙ→k, ɓ→b, comptage en septets, coupe propre |
+| Ambiguïté = `CLARIFICATION_NEEDED`, jamais deviner | Homonymes, montant manquant, deux montants |
+| Codes d'erreur jamais affichés tels quels | `explainBankError()` traduit chaque code |
+| Multicanal : même numéro | La conversation est rattachée au **numéro**, pas au canal : l'opération en attente est retrouvée |
+| Délai par canal (3 s USSD) | Budget partagé entre nos appels bancaires (`deadline`), appels en parallèle |
+
 ## Architecture
 
 ```
@@ -84,9 +118,8 @@ Autres routes : `GET /v1/traces`, `DELETE /v1/sessions/:id`, `GET /v1/capabiliti
 
 ## Reste à faire
 
-- [ ] **Connecteur SAFINUM** (`backend/safinum.js`), dès réception de la doc le 24/11.
-- [ ] **Adaptateurs** vers les simulateurs SAFINUM : web (réutiliser l'extension ?), mobile, USSD, puis SMS et GAB.
-- [ ] **Relecture linguistique** : envoyer `corpus-linguiste.csv`, reporter les corrections, passer `haValidated: true`.
-- [ ] Questions au linguiste : formes féminines (`ka` / `ki`), graphie sans ɗ/ƙ/ɓ sur USSD/SMS, « dubu ashirin da biyar », mots du marché pour les montants.
-- [ ] Envoi des traces au tableau de bord du jury, selon le format SAFINUM.
-- [ ] Voix (IVR) : reconnaissance avec Whisper, synthèse avec MMS-TTS haoussa (`facebook/mms-tts-hau`), tous deux open source. À faire seulement s'il reste du temps.
+- [ ] **Valider le haoussa auprès des organisateurs.** Il n'est pas dans la liste du bac à sable. Faut-il passer par « non précisée », et la valeur `hau` est-elle acceptée ?
+- [ ] `npm run probe` avec la vraie clé, puis ajuster les noms de champs dans `backend/safinum.js` si besoin (corps de `POST /transactions` pour crédit et facture, valeurs de `status`).
+- [ ] Observer le format réel des messages **mobile** et **web** (`mode: ui_translation`) dans `GET /v1/gateway-log`.
+- [ ] Relecture linguistique : `corpus-linguiste.csv`, puis `haValidated: true`.
+- [ ] SMS, GAB et serveur vocal : documentés par SAFINUM mais « pas encore servis » (v2).

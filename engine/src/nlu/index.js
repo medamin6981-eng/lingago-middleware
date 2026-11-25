@@ -7,7 +7,7 @@
 import { normalize, squash } from "./normalize.js";
 import { extractAmounts } from "./numbers.js";
 import {
-  INTENT_KEYWORDS, BILLERS, METHODS, EXPLAIN_MARKERS, YES_WORDS, NO_WORDS,
+  INTENT_KEYWORDS, BILLERS, METHODS, OPERATORS, EXPLAIN_MARKERS, YES_WORDS, NO_WORDS,
   CORRECTION_MARKERS, LANGUAGE_SWITCH, LANGUAGE_MARKERS
 } from "./lexicon.js";
 import { GLOSSARY } from "../nlg/glossary.js";
@@ -29,7 +29,7 @@ const NAME_STOPWORDS = new Set([
   ...["mon", "ma", "mes", "son", "sa", "le", "la", "les", "un", "une", "de", "du", "des", "moi", "lui", "elle", "compte", "numero", "partir"],
   // Mots du lexique (« envoyer », « Orange Money »…) : jamais des noms de personnes.
   ...Object.values(INTENT_KEYWORDS).flatMap((byLang) => LANGS.flatMap((l) => (byLang[l] ?? []).flatMap(([p]) => p.split(" ")))),
-  ...[...METHODS, ...BILLERS].flatMap((entry) => entry.words.flatMap((w) => w.split(" ")))
+  ...[...METHODS, ...BILLERS, ...OPERATORS].flatMap((entry) => entry.words.flatMap((w) => w.split(" ")))
 ].map((w) => normalize(w)));
 
 /** Texte réduit en suite de mots comparables, entouré d'espaces. */
@@ -167,6 +167,13 @@ export function understand(text) {
     nameQueries: extractNameQueries(rest),
     method: findFirst(tokens, METHODS),
     biller: findFirst(tokens, BILLERS),
+    operator: findFirst(tokens, OPERATORS),
+    // Mots en majuscule hors lexique : noms probables (« aika 5000 Amina »).
+    capitalized: rest
+      .split(/\s+/u)
+      .slice(1)
+      .map((w) => w.replace(/[^\p{L}'-]/gu, ""))
+      .filter((w) => /^\p{Lu}\p{Ll}+/u.test(w) && !NAME_STOPWORDS.has(normalize(w))),
     words: tokens.trim().split(" ").filter(Boolean)
   };
 }

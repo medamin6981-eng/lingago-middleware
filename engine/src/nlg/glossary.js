@@ -60,6 +60,13 @@ export const GLOSSARY = {
     ha: "Lambar shaida lamba ce da ke nuna ma'amalarka. Ka ajiye ta idan akwai matsala.",
     haValidated: false
   },
+  LIMIT: {
+    synonyms: { fr: ["plafond", "limite", "montant maximum"], ha: ["iyaka", "iyakar kudi"] },
+    label: { fr: "Plafond", ha: "Iyakar kuɗi" },
+    fr: "Le plafond est le montant le plus élevé que vous pouvez envoyer ou payer en une seule opération : 500 000 FCFA.",
+    ha: "Iyakar kuɗi ita ce mafi yawan adadin da za ka iya aika ko biya a ma'amala ɗaya: 500 000 FCFA.",
+    haValidated: false
+  },
   MOBILE_MONEY: {
     synonyms: { fr: ["mobile money", "momo", "orange money"], ha: ["kudin waya"] },
     label: { fr: "Mobile Money", ha: "Kuɗin waya" },

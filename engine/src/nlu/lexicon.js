@@ -28,7 +28,7 @@ export const INTENT_KEYWORDS = {
   },
   CHECK_FEES: {
     ha: [["kudin sabis", 4], ["kudin aiki", 4], ["nawa ne kudin", 3], ["nawa za a cire", 3], ["caji", 2]],
-    fr: [["frais", 4], ["combien ca coute", 4], ["cout", 3], ["commission", 3], ["tarif", 3]]
+    fr: [["frais", 4], ["combien ca coute", 4], ["coute", 4], ["cout", 3], ["coutent", 4], ["commission", 3], ["tarif", 3], ["prix", 3]]
   },
   HISTORY: {
     ha: [["tarihi", 3], ["tarihin ma'amaloli", 4], ["ma'amaloli", 3], ["ma'amala na baya", 3]],
@@ -52,7 +52,15 @@ export const INTENT_KEYWORDS = {
 export const BILLERS = [
   { id: "ENEO", words: ["eneo", "wuta", "wutar lantarki", "lantarki", "electricite", "courant"] },
   { id: "CAMWATER", words: ["camwater", "ruwa", "eau"] },
-  { id: "CANAL", words: ["canal", "canal+", "television", "talabijin"] }
+  { id: "CANAL", words: ["canal", "canal+", "television", "talabijin"] },
+  { id: "CAMTEL", words: ["camtel", "wayar gida", "telephone fixe", "fixe"] }
+];
+
+// Opérateurs pour le crédit téléphonique.
+export const OPERATORS = [
+  { id: "MTN", words: ["mtn"] },
+  { id: "ORANGE", words: ["orange"] },
+  { id: "CAMTEL", words: ["camtel"] }
 ];
 
 // Mode de transfert.

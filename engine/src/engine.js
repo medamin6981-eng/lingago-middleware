@@ -7,10 +7,14 @@
 //     → réponse (nlg/templates.js)      : phrases validées, valeurs recopiées
 //     → habillage (channels/format.js)  : USSD, SMS, GAB, voix…
 //
+// Cycle d'une opération (règles SAFINUM) :
+//   tour N   : POST /transactions (en attente) + frais + solde → relecture, on rend la parole
+//   tour N+1 : « oui » → /confirm   ·   « non » → /cancel   ·   correction → /update + nouvelle relecture
+//
 // Garanties :
-//   • aucune opération n'est exécutée sans confirmation explicite ;
+//   • aucune opération confirmée dans le tour qui l'a créée ;
 //   • les montants viennent du texte de l'utilisateur ou du backend, jamais d'une IA ;
-//   • chaque réponse dit si toutes ses phrases haoussa sont validées par le linguiste.
+//   • chaque réponse dit si ses phrases haoussa sont validées par le linguiste.
 
 import { performance } from "node:perf_hooks";
 import { randomUUID } from "node:crypto";
@@ -20,11 +24,29 @@ import { formatAmount } from "./nlu/numbers.js";
 import { render } from "./nlg/templates.js";
 import { GLOSSARY, explain } from "./nlg/glossary.js";
 import { formatForChannel } from "./channels/format.js";
-import { BackendError } from "./backend/mock.js";
+import { BackendError, normalizePhone, displayPhone, operatorFromPhone } from "./backend/common.js";
+import { runTurn, turnContext } from "./context.js";
 
-const TRANSACTIONAL = new Set(["TRANSFER", "BUY_AIRTIME", "PAY_BILL"]);
 const PIN_RE = /(?:\bpin\b|code\s+secret|mot\s+de\s+passe|lambar\s+sirri|kalmar\s+sirri)/iu;
 const PIN_DIGITS_RE = /(?<!\d)\d{4,6}(?!\d)/u;
+
+const TX_KIND = { TRANSFER: "transfer", BUY_AIRTIME: "airtime", PAY_BILL: "bill" };
+
+// Intentions officielles SAFINUM (contrat de la passerelle).
+export const STANDARD_INTENTS = [
+  "BALANCE_INQUIRY", "TRANSFER", "FEE_INQUIRY", "TRANSACTION_HISTORY", "AIRTIME_PURCHASE", "BILL_PAYMENT",
+  "CONFIRM", "CANCEL", "CORRECTION", "CLARIFICATION_NEEDED", "TERM_EXPLANATION", "LANGUAGE_SWITCH", "UNKNOWN"
+];
+const TO_STANDARD = {
+  CHECK_BALANCE: "BALANCE_INQUIRY",
+  TRANSFER: "TRANSFER",
+  CHECK_FEES: "FEE_INQUIRY",
+  HISTORY: "TRANSACTION_HISTORY",
+  BUY_AIRTIME: "AIRTIME_PURCHASE",
+  PAY_BILL: "BILL_PAYMENT",
+  EXPLAIN_TERM: "TERM_EXPLANATION",
+  CHANGE_LANGUAGE: "LANGUAGE_SWITCH"
+};
 
 const MENU_ITEMS = [
   ["opt.balance", { intent: "CHECK_BALANCE" }],
@@ -42,18 +64,19 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
   const traces = [];
 
   // -------------------------------------------------------------------------
-  // Contexte d'un tour de dialogue
+  // Outils d'un tour
   // -------------------------------------------------------------------------
-  function newTurn(session) {
-    return {
-      session,
-      messages: [], // { text, validated, key }
-      options: [], // { key, label, value }
-      status: "INFO",
-      intent: null,
-      errors: []
-    };
-  }
+  const newTurn = (session, channel) => ({
+    session,
+    channel,
+    messages: [], // { text, validated, key, hidden? }
+    options: [], // { key, label, value }
+    status: "INFO",
+    intent: null,
+    declared: null, // intention officielle annoncée au jury pour CE tour
+    tx: null, // { id, status } de l'opération touchée pendant ce tour
+    errors: []
+  });
 
   const say = (turn, key, params) => {
     const rendered = render(key, turn.session.lang, params);
@@ -75,25 +98,33 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
     const other = LANGS.find((l) => l !== turn.session.lang);
     offer(turn, [...MENU_ITEMS, [`opt.lang.${other}`, { lang: other }]]);
   };
-
   const offerYesNo = (turn) => offer(turn, [["opt.yes", { confirm: true }], ["opt.no", { confirm: false }]]);
 
-  // En haoussa le libellé est en milieu de phrase : « ta kuɗin waya ».
-  const methodLabel = (lang, method) => {
-    const text = render(`method.${method}`, lang).text;
-    return lang === "ha" ? text.charAt(0).toLowerCase() + text.slice(1) : text;
-  };
+  /** Le moteur pose une question au lieu de deviner. */
+  function clarify(turn, awaiting, status = "NEEDS_CLARIFICATION") {
+    turn.session.state = turn.options.length ? "CHOOSING" : "COLLECTING";
+    turn.session.awaiting = awaiting;
+    turn.status = status;
+    turn.declared = "CLARIFICATION_NEEDED";
+  }
 
   function setIdle(session) {
     if (session.pending) session.lastParams = session.pending.params;
     session.state = "IDLE";
     session.pending = null;
+    session.awaiting = null;
+  }
+
+  function startIntent(session, intent) {
+    session.pending = { intent, params: {} };
+    session.state = "COLLECTING";
+    session.awaiting = null;
   }
 
   // -------------------------------------------------------------------------
   // Fusion des informations d'un message dans l'opération en cours
   // -------------------------------------------------------------------------
-  async function mergeEntities(session, analysis) {
+  function mergeEntities(session, analysis) {
     const p = session.pending.params;
     const changed = [];
     if (analysis.amounts.length === 1) {
@@ -108,116 +139,242 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
       } else delete p.amount;
       changed.push("amount");
     }
+
+    const intent = session.pending.intent;
     if (analysis.phones.length) {
-      p.phone = analysis.phones[0];
+      p.phone = normalizePhone(analysis.phones[0]);
       delete p.beneficiaryQuery;
-      delete p.beneficiary;
+      if (intent === "TRANSFER") delete p.beneficiary;
       changed.push("beneficiary");
-    } else if (analysis.nameQueries.length) {
-      p.beneficiaryQuery = analysis.nameQueries[0];
-      delete p.phone;
-      delete p.beneficiary;
-      changed.push("beneficiary");
-    } else if (session.pending.intent === "TRANSFER" && !p.beneficiary) {
-      // « aika 5000 Amina » (sans « zuwa ») : on cherche un nom connu dans le message.
-      const contacts = await backend.listBeneficiaries(session.userId);
-      const hit = analysis.words.find((w) =>
-        contacts.some((c) => normalize(c.name).split(" ").includes(w))
-      );
-      if (hit) {
-        p.beneficiaryQuery = hit;
+    } else if (intent === "TRANSFER") {
+      const query =
+        analysis.nameQueries[0] ??
+        analysis.capitalized?.[0] ??
+        // Réponse à « À qui ? » : le message entier est le nom (« ibrahim »).
+        (session.awaiting === "beneficiary" && !analysis.amounts.length && !analysis.intent ? analysis.text.replace(/[?.!,]/gu, "").trim() : null);
+      if (query) {
+        p.beneficiaryQuery = query;
+        delete p.phone;
+        delete p.beneficiary;
         changed.push("beneficiary");
       }
     }
-    if (analysis.method && p.methodExplicit !== analysis.method) {
-      p.methodExplicit = analysis.method;
-      changed.push("method");
-    }
-    if (analysis.biller && p.biller !== analysis.biller) {
+    if (analysis.biller && p.biller !== analysis.biller && intent === "PAY_BILL") {
       p.biller = analysis.biller;
       changed.push("biller");
     }
-    if (analysis.term && session.pending.intent === "EXPLAIN_TERM") p.term = analysis.term;
+    if (analysis.operator && intent === "BUY_AIRTIME") p.operator = analysis.operator;
+    if (analysis.term && intent === "EXPLAIN_TERM") p.term = analysis.term;
     return changed;
   }
 
   const hasEntities = (a) =>
-    a.amounts.length > 0 || a.phones.length > 0 || a.nameQueries.length > 0 || Boolean(a.method) || Boolean(a.biller);
+    a.amounts.length > 0 || a.phones.length > 0 || a.nameQueries.length > 0 || Boolean(a.biller) || Boolean(a.operator);
 
   // -------------------------------------------------------------------------
-  // Avancement d'une opération : demande ce qui manque, puis confirme
+  // Erreurs bancaires → phrases dans la langue de l'utilisateur
+  // (les codes ne doivent jamais apparaître tels quels)
+  // -------------------------------------------------------------------------
+  async function explainBankError(turn, error) {
+    const session = turn.session;
+    const p = session.pending?.params ?? {};
+    turn.errors.push(error.code ?? error.message);
+    switch (error.code) {
+      case "INSUFFICIENT_FUNDS": {
+        let balance = error.details?.balance;
+        if (balance === undefined) balance = (await safe(() => backend.getAccount(session.userId)))?.balance;
+        const total = error.details?.total ?? p.total ?? p.amount;
+        if (balance !== undefined && total !== undefined) say(turn, "insufficient", { balance: formatAmount(balance), total: formatAmount(total) });
+        else say(turn, "error.backend");
+        turn.status = "FAILED";
+        return setIdle(session);
+      }
+      case "LIMIT_EXCEEDED":
+        say(turn, "amount.max", { max: formatAmount(backend.limits.max) });
+        delete p.amount;
+        return clarify(turn, "amount");
+      case "INVALID_AMOUNT":
+        say(turn, "amount.min");
+        delete p.amount;
+        return clarify(turn, "amount");
+      case "UNKNOWN_BENEFICIARY": {
+        const candidates = error.details?.candidates;
+        if (Array.isArray(candidates) && candidates.length) {
+          say(turn, "ask.beneficiary.which", { query: p.beneficiaryQuery ?? p.beneficiary?.name ?? "" });
+          offer(turn, candidates.map((c) => {
+            const b = { name: c.name ?? c.holder, phone: normalizePhone(c.phone ?? c.msisdn) };
+            return [null, { setBeneficiary: b, label: `${b.name} (${displayPhone(b.phone)})` }];
+          }));
+        } else {
+          say(turn, "beneficiary.unknown.phone", { phone: displayPhone(p.beneficiary?.phone ?? p.phone ?? "") });
+        }
+        delete p.beneficiary;
+        delete p.phone;
+        return clarify(turn, "beneficiary");
+      }
+      case "UNKNOWN_BILLER":
+        delete p.biller;
+        return askBiller(turn);
+      case "TX_NOT_PENDING":
+      case "TX_NOT_FOUND":
+        say(turn, "already.done");
+        turn.status = "SUCCESS";
+        return setIdle(session);
+      default:
+        say(turn, "error.backend");
+        turn.status = "FAILED";
+        return setIdle(session);
+    }
+  }
+
+  async function safe(fn) {
+    try {
+      return await fn();
+    } catch {
+      return undefined;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Préparation d'une opération : demande ce qui manque, crée en attente, relit
   // -------------------------------------------------------------------------
   function checkLimits(turn, amount) {
-    const { min, max } = backend.limits ?? { min: 1, max: Infinity };
-    if (amount < min) return say(turn, "amount.min", { min: formatAmount(min) }) && false;
-    if (amount > max) return say(turn, "amount.max", { max: formatAmount(max) }) && false;
+    const { max } = backend.limits;
+    if (!Number.isInteger(amount) || amount <= 0) {
+      say(turn, "amount.min");
+      return false;
+    }
+    if (amount > max) {
+      say(turn, "amount.max", { max: formatAmount(max) });
+      return false;
+    }
     return true;
-  }
-
-  async function ensureFunds(turn, total) {
-    const { balance } = await backend.getBalance(turn.session.userId);
-    if (total <= balance) return true;
-    say(turn, "insufficient", { balance: formatAmount(balance), total: formatAmount(total) });
-    turn.status = "FAILED";
-    turn.errors.push("INSUFFICIENT_FUNDS");
-    setIdle(turn.session);
-    return false;
-  }
-
-  function askAmount(turn, key) {
-    turn.session.state = "COLLECTING";
-    turn.status = "NEEDS_INFO";
-    say(turn, key);
   }
 
   function askWhichAmount(turn) {
     const p = turn.session.pending.params;
-    turn.session.state = "CHOOSING";
-    turn.status = "NEEDS_CLARIFICATION";
     say(turn, "ask.amount.which", { list: p.amountCandidates.map(formatAmount).join(" / ") });
     offer(turn, p.amountCandidates.map((v) => [null, { setAmount: v, label: formatAmount(v) }]));
+    clarify(turn, "amount");
+  }
+
+  function askBiller(turn) {
+    say(turn, "ask.biller");
+    offer(turn, ["ENEO", "CAMWATER", "CANAL", "CAMTEL"].map((id) => [`biller.${id}`, { setBiller: id }]));
+    clarify(turn, "biller", "NEEDS_INFO");
+  }
+
+  /** Vrai si un montant valide est disponible ; sinon pose la question. */
+  function needAmount(turn, askKey, askParams) {
+    const p = turn.session.pending.params;
+    if (p.amountCandidates) {
+      askWhichAmount(turn);
+      return false;
+    }
+    if (p.amount !== undefined && !checkLimits(turn, p.amount)) delete p.amount;
+    if (p.amount === undefined) {
+      say(turn, askKey, askParams);
+      clarify(turn, "amount", "NEEDS_INFO");
+      return false;
+    }
+    return true;
   }
 
   async function resolveBeneficiary(turn) {
-    const session = turn.session;
-    const p = session.pending.params;
+    const p = turn.session.pending.params;
     if (p.beneficiary) return true;
-
-    const contacts = await backend.listBeneficiaries(session.userId);
     if (p.phone) {
-      const known = contacts.find((c) => c.phone === p.phone);
-      p.beneficiary = known ?? { id: null, name: p.phone, phone: p.phone, method: p.methodExplicit ?? "MOBILE_MONEY", used: false };
-      return true;
+      const found = await backend.findBeneficiaries({ phone: p.phone });
+      if (found.length) {
+        p.beneficiary = found[0];
+        return true;
+      }
+      say(turn, "beneficiary.unknown.phone", { phone: displayPhone(p.phone) });
+      delete p.phone;
+      clarify(turn, "beneficiary");
+      return false;
     }
     if (p.beneficiaryQuery) {
-      const queryWords = normalize(p.beneficiaryQuery).split(" ");
-      const matches = contacts.filter((c) => {
-        const nameWords = normalize(c.name).split(" ");
-        return queryWords.every((w) => nameWords.includes(w));
-      });
+      const matches = await backend.findBeneficiaries({ query: p.beneficiaryQuery });
       if (matches.length === 1) {
         p.beneficiary = matches[0];
         return true;
       }
-      session.state = "COLLECTING";
-      turn.status = "NEEDS_CLARIFICATION";
       if (matches.length === 0) {
         say(turn, "beneficiary.notfound", { query: p.beneficiaryQuery });
         delete p.beneficiaryQuery;
+        clarify(turn, "beneficiary");
         return false;
       }
-      session.state = "CHOOSING";
+      // Homonymes : on demande, on ne choisit JAMAIS à la place de l'utilisateur.
       say(turn, "ask.beneficiary.which", { query: p.beneficiaryQuery });
-      offer(turn, matches.map((c) => [null, { setBeneficiary: c.id, label: `${c.name} (${c.phone})` }]));
+      offer(turn, matches.map((b) => [null, { setBeneficiary: b, label: `${b.name} (${displayPhone(b.phone)})` }]));
+      clarify(turn, "beneficiary");
       return false;
     }
-    session.state = "COLLECTING";
-    turn.status = "NEEDS_INFO";
     say(turn, "ask.beneficiary", { amount: formatAmount(p.amount) });
+    clarify(turn, "beneficiary", "NEEDS_INFO");
     return false;
   }
 
-  async function advance(turn) {
+  /**
+   * Crée (ou met à jour) l'opération EN ATTENTE, récupère frais et solde,
+   * puis relit tout à l'utilisateur et lui rend la parole.
+   */
+  async function propose(turn, { kind, to, extra = {}, confirmKey, confirmParams, isCorrection }) {
+    const session = turn.session;
+    const p = session.pending.params;
+    try {
+      const txCall =
+        p.tx?.id && p.tx.kind === kind
+          ? backend.updateTransaction(p.tx.id, { amount: p.amount, ...(kind === "transfer" ? { to } : {}) })
+          : backend.createTransaction({ from: session.userId, kind, amount: p.amount, to, ...extra });
+      const [tx, quote, account] = await Promise.all([
+        txCall,
+        backend.quoteFees({ kind, amount: p.amount }),
+        backend.getAccount(session.userId)
+      ]);
+      const updated = Boolean(p.tx?.id && p.tx.kind === kind);
+      p.tx = { id: tx.id, status: tx.status, kind };
+      p.fees = quote.fees;
+      p.total = quote.total;
+      turn.tx = { id: tx.id, status: tx.status };
+      turn.declared = updated || isCorrection ? "CORRECTION" : TO_STANDARD[session.pending.intent];
+
+      if (p.total > account.balance) {
+        // Rien ne part : on annule l'opération en attente et on explique.
+        const cancelled = await safe(() => backend.cancelTransaction(tx.id));
+        turn.tx = { id: tx.id, status: cancelled?.status ?? "cancelled" };
+        say(turn, "insufficient", { balance: formatAmount(account.balance), total: formatAmount(p.total) });
+        turn.status = "FAILED";
+        turn.errors.push("INSUFFICIENT_FUNDS");
+        return setIdle(session);
+      }
+
+      const params = confirmParams({ fees: formatAmount(p.fees), total: formatAmount(p.total) });
+      p.confirm = { key: confirmKey, params };
+      say(turn, confirmKey, params);
+      offerYesNo(turn);
+      session.state = "AWAITING_CONFIRMATION";
+      session.awaiting = "confirmation";
+      turn.status = "PENDING_CONFIRMATION";
+    } catch (error) {
+      if (!(error instanceof BackendError)) throw error;
+      await explainBankError(turn, error);
+    }
+  }
+
+  /** Relit l'opération en attente sans rappeler la banque. */
+  function repeatConfirmation(turn) {
+    const p = turn.session.pending.params;
+    say(turn, p.confirm.key, p.confirm.params);
+    offerYesNo(turn);
+    turn.status = "PENDING_CONFIRMATION";
+    turn.declared = "CLARIFICATION_NEEDED";
+    turn.tx = p.tx ? { id: p.tx.id, status: p.tx.status } : null;
+  }
+
+  async function advance(turn, { isCorrection = false } = {}) {
     const session = turn.session;
     const { intent, params: p } = session.pending;
     turn.intent = intent;
@@ -226,140 +383,107 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
 
     switch (intent) {
       case "CHECK_BALANCE": {
-        const { balance } = await backend.getBalance(userId);
-        p.balance = balance;
-        say(turn, "balance.result", { balance: formatAmount(balance) });
+        const account = await backend.getAccount(userId);
+        p.balance = account.balance;
+        say(turn, "balance.result", { balance: formatAmount(account.balance) });
         turn.status = "SUCCESS";
-        setIdle(session);
-        return;
+        turn.declared = "BALANCE_INQUIRY";
+        return setIdle(session);
       }
 
       case "HISTORY": {
-        const items = await backend.getHistory(userId, 5);
+        const items = await backend.getHistory(userId, turn.channel === "ussd" ? 3 : 5);
+        turn.declared = "TRANSACTION_HISTORY";
         if (!items.length) say(turn, "history.empty");
         else {
           say(turn, "history.title");
           for (const tx of items) {
-            const label = render(`tx.${tx.type}`, lang);
-            const sign = tx.amount > 0 ? "+" : "-";
-            const date = tx.date.slice(8, 10) + "/" + tx.date.slice(5, 7);
-            sayRaw(turn, `${date} · ${label.text} · ${sign}${formatAmount(Math.abs(tx.amount))}`, label.validated);
+            // « 21/11 Envoi à Amina Bello: -10 000 FCFA (en attente) »
+            const label = safeRender(`tx.${tx.kind}.${tx.direction}`, lang) ?? render("tx.other", lang);
+            const pendingLike = tx.status && !/^(completed|success|executed|confirmed|done)$/iu.test(tx.status);
+            const status = pendingLike ? safeRender(`tx.status.${String(tx.status).toLowerCase()}`, lang) : null;
+            const date = /^\d{4}-\d{2}-\d{2}/u.test(tx.date ?? "") ? `${tx.date.slice(8, 10)}/${tx.date.slice(5, 7)} ` : "";
+            const who = tx.counterparty ? ` ${tx.counterparty}` : "";
+            const sign = tx.direction === "out" ? "-" : "+";
+            sayRaw(
+              turn,
+              `${date}${label.text}${who}: ${sign}${formatAmount(tx.amount)}${status ? ` (${status.text})` : ""}`,
+              label.validated && (status?.validated ?? true)
+            );
           }
         }
         turn.status = "SUCCESS";
-        setIdle(session);
-        return;
+        return setIdle(session);
       }
 
       case "CHECK_FEES": {
-        if (p.amountCandidates) return askWhichAmount(turn);
-        if (!p.amount) return askAmount(turn, "fees.ask");
-        const methods = p.methodExplicit ? [p.methodExplicit] : ["INTERNAL", "MOBILE_MONEY", "OTHER_BANK"];
-        for (const method of methods) {
-          const { fees, total } = await backend.quoteFees({ amount: p.amount, method });
-          const params = { amount: formatAmount(p.amount), method: methodLabel(lang, method), total: formatAmount(total) };
-          if (fees === 0) say(turn, "fees.quote.free", params);
-          else say(turn, "fees.quote", { ...params, fees: formatAmount(fees) });
-        }
+        if (!needAmount(turn, "fees.ask")) return;
+        const { fees, total } = await backend.quoteFees({ kind: "transfer", amount: p.amount });
+        Object.assign(p, { fees, total });
+        say(turn, "fees.quote", { amount: formatAmount(p.amount), fees: formatAmount(fees), total: formatAmount(total) });
         turn.status = "SUCCESS";
-        setIdle(session);
-        return;
+        turn.declared = "FEE_INQUIRY";
+        return setIdle(session);
       }
 
       case "TRANSFER": {
-        if (p.amountCandidates) return askWhichAmount(turn);
-        if (!p.amount) return askAmount(turn, "ask.amount.transfer");
-        if (!checkLimits(turn, p.amount)) {
-          delete p.amount;
-          return askAmount(turn, "ask.amount.transfer");
-        }
+        if (!needAmount(turn, "ask.amount.transfer")) return;
         if (!(await resolveBeneficiary(turn))) return;
         const b = p.beneficiary;
-        const method = p.methodExplicit ?? b.method;
-        p.method = method;
-        const { fees, total } = await backend.quoteFees({ amount: p.amount, method });
-        Object.assign(p, { fees, total });
-        if (!(await ensureFunds(turn, total))) return;
-        if (!b.used) say(turn, "beneficiary.new");
-        say(turn, "confirm.transfer", {
-          amount: formatAmount(p.amount),
-          name: b.name,
-          phone: b.phone,
-          method: methodLabel(lang, method),
-          fees: formatAmount(fees),
-          total: formatAmount(total)
+        return propose(turn, {
+          kind: "transfer",
+          to: b.phone,
+          isCorrection,
+          confirmKey: "confirm.transfer",
+          confirmParams: (f) => ({ amount: formatAmount(p.amount), name: b.name, phone: displayPhone(b.phone), ...f })
         });
-        offerYesNo(turn);
-        session.state = "AWAITING_CONFIRMATION";
-        turn.status = "PENDING_CONFIRMATION";
-        return;
       }
 
       case "BUY_AIRTIME": {
-        if (p.amountCandidates) return askWhichAmount(turn);
-        if (!p.amount) return askAmount(turn, "ask.amount.airtime");
-        if (!checkLimits(turn, p.amount)) {
-          delete p.amount;
-          return askAmount(turn, "ask.amount.airtime");
+        if (!needAmount(turn, "ask.amount.airtime")) return;
+        const phone = p.phone ?? normalizePhone(userId);
+        const operator = p.operator ?? operatorFromPhone(phone);
+        if (!operator) {
+          say(turn, "ask.operator");
+          offer(turn, ["MTN", "ORANGE", "CAMTEL"].map((id) => [null, { setOperator: id, label: id }]));
+          return clarify(turn, "operator", "NEEDS_INFO");
         }
-        if (!p.phone) p.phone = (await backend.getAccount(userId)).phone;
-        const { fees, total } = await backend.quoteFees({ amount: p.amount, kind: "AIRTIME" });
-        Object.assign(p, { fees, total });
-        if (!(await ensureFunds(turn, total))) return;
-        say(turn, "confirm.airtime", { amount: formatAmount(p.amount), phone: p.phone });
-        offerYesNo(turn);
-        session.state = "AWAITING_CONFIRMATION";
-        turn.status = "PENDING_CONFIRMATION";
-        return;
+        p.operator = operator;
+        return propose(turn, {
+          kind: "airtime",
+          to: phone,
+          extra: { operator },
+          isCorrection,
+          confirmKey: "confirm.airtime",
+          confirmParams: (f) => ({ amount: formatAmount(p.amount), operator, phone: displayPhone(phone), ...f })
+        });
       }
 
       case "PAY_BILL": {
-        if (!p.biller) {
-          session.state = "CHOOSING";
-          turn.status = "NEEDS_INFO";
-          say(turn, "ask.biller");
-          offer(turn, ["ENEO", "CAMWATER", "CANAL"].map((id) => [`biller.${id}`, { setBiller: id }]));
-          return;
-        }
+        if (!p.biller) return askBiller(turn);
         const billerLabel = render(`biller.${p.biller}`, lang).text;
-        const bill = await backend.getBill({ userId, biller: p.biller });
-        if (!bill) {
-          say(turn, "bill.none", { biller: billerLabel });
-          turn.status = "SUCCESS";
-          setIdle(session);
-          return;
-        }
-        const { fees, total } = await backend.quoteFees({ amount: bill.amount, kind: "BILL" });
-        Object.assign(p, { amount: bill.amount, fees, total });
-        if (!(await ensureFunds(turn, total))) return;
-        say(turn, "confirm.bill", {
-          biller: billerLabel,
-          amount: formatAmount(bill.amount),
-          fees: formatAmount(fees),
-          total: formatAmount(total)
+        if (!needAmount(turn, "ask.amount.bill", { biller: billerLabel })) return;
+        return propose(turn, {
+          kind: "bill",
+          to: p.biller,
+          extra: { biller: p.biller },
+          isCorrection,
+          confirmKey: "confirm.bill",
+          confirmParams: (f) => ({ amount: formatAmount(p.amount), biller: billerLabel, ...f })
         });
-        offerYesNo(turn);
-        session.state = "AWAITING_CONFIRMATION";
-        turn.status = "PENDING_CONFIRMATION";
-        return;
       }
 
       case "EXPLAIN_TERM": {
         if (!p.term) {
-          session.state = "CHOOSING";
-          turn.status = "NEEDS_INFO";
           say(turn, "explain.which");
-          offer(
-            turn,
-            Object.entries(GLOSSARY).map(([id, entry]) => [null, { explain: id, label: entry.label[lang] ?? entry.label.fr }])
-          );
-          return;
+          offer(turn, Object.entries(GLOSSARY).map(([id, entry]) => [null, { explain: id, label: entry.label[lang] ?? entry.label.fr }]));
+          return clarify(turn, "term", "NEEDS_INFO");
         }
         const e = explain(p.term, lang);
         turn.messages.push({ text: e.text, validated: e.validated, key: `glossary.${p.term}` });
         turn.status = "SUCCESS";
-        setIdle(session);
-        return;
+        turn.declared = "TERM_EXPLANATION";
+        return setIdle(session);
       }
 
       default: {
@@ -369,106 +493,108 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
     }
   }
 
+  function safeRender(key, lang) {
+    try {
+      return render(key, lang);
+    } catch {
+      return null;
+    }
+  }
+
   // -------------------------------------------------------------------------
-  // Exécution après « oui »
+  // Exécution après « oui » (tour suivant, donc autre X-Trace-Id) et annulation
   // -------------------------------------------------------------------------
   async function execute(turn) {
     const session = turn.session;
     const { intent, params: p } = session.pending;
     turn.intent = intent;
+    turn.declared = "CONFIRM";
     try {
+      const tx = await backend.confirmTransaction(p.tx.id);
+      turn.tx = { id: tx.id ?? p.tx.id, status: tx.status };
+      const balance = tx.balance !== undefined ? Number(tx.balance) : (await backend.getAccount(session.userId)).balance;
+      const ref = tx.id ?? p.tx.id;
       if (intent === "TRANSFER") {
-        const r = await backend.transfer({ userId: session.userId, amount: p.amount, beneficiary: { ...p.beneficiary, method: p.method } });
-        say(turn, "transfer.done", { amount: formatAmount(p.amount), name: p.beneficiary.name, ref: r.ref, balance: formatAmount(r.balance) });
-        p.ref = r.ref;
+        say(turn, "transfer.done", { amount: formatAmount(p.amount), name: p.beneficiary.name, ref, balance: formatAmount(balance) });
       } else if (intent === "BUY_AIRTIME") {
-        const r = await backend.buyAirtime({ userId: session.userId, amount: p.amount, phone: p.phone });
-        say(turn, "airtime.done", { amount: formatAmount(p.amount), phone: p.phone, ref: r.ref, balance: formatAmount(r.balance) });
-        p.ref = r.ref;
+        say(turn, "airtime.done", { amount: formatAmount(p.amount), phone: displayPhone(p.phone ?? session.userId), ref, balance: formatAmount(balance) });
       } else if (intent === "PAY_BILL") {
-        const r = await backend.payBill({ userId: session.userId, biller: p.biller });
-        say(turn, "bill.done", {
-          biller: render(`biller.${p.biller}`, session.lang).text,
-          amount: formatAmount(r.amount),
-          ref: r.ref,
-          balance: formatAmount(r.balance)
-        });
-        p.ref = r.ref;
+        say(turn, "bill.done", { biller: render(`biller.${p.biller}`, session.lang).text, amount: formatAmount(p.amount), ref, balance: formatAmount(balance) });
       }
+      p.ref = ref;
       turn.status = "SUCCESS";
+      setIdle(session);
     } catch (error) {
-      if (error instanceof BackendError && error.code === "INSUFFICIENT_FUNDS") {
-        say(turn, "insufficient", { balance: formatAmount(error.details.balance), total: formatAmount(error.details.total) });
-      } else {
-        say(turn, "error.backend");
-      }
-      turn.status = "FAILED";
-      turn.errors.push(error.code ?? error.message);
+      if (!(error instanceof BackendError)) throw error;
+      turn.tx = { id: p.tx.id, status: "failed" };
+      await explainBankError(turn, error);
+      if (session.pending) setIdle(session);
     }
+  }
+
+  async function cancel(turn) {
+    const session = turn.session;
+    const p = session.pending?.params ?? {};
+    turn.intent = session.pending?.intent ?? null;
+    turn.declared = "CANCEL";
+    if (p.tx?.id) {
+      try {
+        const tx = await backend.cancelTransaction(p.tx.id);
+        turn.tx = { id: tx.id ?? p.tx.id, status: tx.status };
+      } catch (error) {
+        if (error instanceof BackendError && ["TX_NOT_PENDING", "TX_NOT_FOUND"].includes(error.code)) {
+          say(turn, "already.done");
+          turn.status = "SUCCESS";
+          return setIdle(session);
+        }
+        throw error;
+      }
+    }
+    say(turn, "cancelled");
+    turn.status = "CANCELLED";
     setIdle(session);
   }
 
   // -------------------------------------------------------------------------
-  // Point d'entrée
+  // Aiguillage d'un message
   // -------------------------------------------------------------------------
-  function getSession(id, { userId, lang, channel }) {
-    let session = sessions.get(id);
-    if (!session) {
-      session = {
-        id,
-        userId: userId ?? "demo",
-        lang: LANGS.includes(lang) ? lang : defaultLang,
-        state: "IDLE",
-        pending: null,
-        options: [],
-        channel,
-        createdAt: Date.now()
-      };
-      sessions.set(id, session);
-    }
-    session.channel = channel;
-    session.updatedAt = Date.now();
-    return session;
-  }
-
-  function startIntent(session, intent) {
-    session.pending = { intent, params: {} };
-    session.state = "COLLECTING";
-  }
-
   async function handleCommand(turn, cmd) {
     const session = turn.session;
     if (cmd.lang) {
       session.lang = cmd.lang;
       say(turn, "lang.changed");
-      if (session.pending) return advance(turn);
+      turn.declared = "LANGUAGE_SWITCH";
+      if (session.pending && session.state === "AWAITING_CONFIRMATION") {
+        repeatConfirmation(turn);
+        turn.declared = "LANGUAGE_SWITCH";
+        return;
+      }
+      if (session.pending) {
+        await advance(turn);
+        turn.declared = "LANGUAGE_SWITCH";
+        return;
+      }
       return offerMenu(turn);
     }
     if (cmd.intent) {
       const carried = cmd.keep ? session.pending?.params : null; // montant déjà donné
       startIntent(session, cmd.intent);
-      if (carried) Object.assign(session.pending.params, carried);
+      if (carried) session.pending.params.amount = carried.amount;
       return advance(turn);
     }
     if (!session.pending) return offerMenu(turn);
     const p = session.pending.params;
-    if ("confirm" in cmd) {
-      if (cmd.confirm) return execute(turn);
-      turn.intent = session.pending.intent;
-      say(turn, "cancelled");
-      turn.status = "CANCELLED";
-      return setIdle(session);
-    }
+    if ("confirm" in cmd) return cmd.confirm ? execute(turn) : cancel(turn);
     if (cmd.setAmount) {
       p.amount = cmd.setAmount;
       delete p.amountCandidates;
     }
     if (cmd.setBeneficiary) {
-      const contacts = await backend.listBeneficiaries(session.userId);
-      p.beneficiary = contacts.find((c) => c.id === cmd.setBeneficiary);
+      p.beneficiary = cmd.setBeneficiary;
       delete p.beneficiaryQuery;
     }
     if (cmd.setBiller) p.biller = cmd.setBiller;
+    if (cmd.setOperator) p.operator = cmd.setOperator;
     if (cmd.explain) p.term = cmd.explain;
     return advance(turn);
   }
@@ -477,16 +603,18 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
     const session = turn.session;
     const pending = session.pending;
 
-    // Simple changement de langue : on le confirme et on REPREND là où on en était.
+    // Changement de langue seul : on le confirme et on REPREND là où on en était.
     if (langChanged && (!analysis.intent || analysis.intent === "CHANGE_LANGUAGE") && !hasEntities(analysis)) {
-      say(turn, "lang.changed");
-      if (pending) return advance(turn);
-      return offerMenu(turn);
+      return handleCommand(turn, { lang: session.lang });
     }
 
-    const newIntent = analysis.intent && !["CHANGE_LANGUAGE"].includes(analysis.intent) ? analysis.intent : null;
+    const newIntent = analysis.intent && analysis.intent !== "CHANGE_LANGUAGE" ? analysis.intent : null;
 
     if (pending && newIntent === "MENU") {
+      if (pending.params.tx?.id && session.state === "AWAITING_CONFIRMATION") {
+        // On ne laisse pas une opération en attente orpheline.
+        await safe(() => backend.cancelTransaction(pending.params.tx.id));
+      }
       setIdle(session);
       return offerMenu(turn);
     }
@@ -494,28 +622,33 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
     if (pending && session.state === "AWAITING_CONFIRMATION") {
       if (analysis.isYes && !hasEntities(analysis)) return execute(turn);
       if (hasEntities(analysis) && (!newIntent || newIntent === pending.intent)) {
-        // Correction avant exécution : « a'a, dubu uku » / « non, plutôt 3000 »
-        await mergeEntities(session, analysis);
+        // Correction AVANT confirmation : « a'a, dubu uku » / « non, plutôt 3000 »
+        mergeEntities(session, analysis);
         say(turn, "corrected");
         session.state = "COLLECTING";
-        return advance(turn);
+        await advance(turn, { isCorrection: true });
+        if (turn.declared === "CLARIFICATION_NEEDED" || turn.declared === null) return;
+        turn.declared = "CORRECTION";
+        return;
       }
-      if (analysis.isNo) return handleCommand(turn, { confirm: false });
+      if (analysis.isNo) return cancel(turn);
       if (newIntent && newIntent !== pending.intent) {
+        // Nouvelle demande : on abandonne proprement l'opération en attente.
+        if (pending.params.tx?.id) await safe(() => backend.cancelTransaction(pending.params.tx.id));
         startIntent(session, newIntent);
-        await mergeEntities(session, analysis);
+        mergeEntities(session, analysis);
         return advance(turn);
       }
-      return advance(turn); // repose la question de confirmation
+      return repeatConfirmation(turn);
     }
 
     if (pending && (session.state === "COLLECTING" || session.state === "CHOOSING")) {
-      if (analysis.isNo && !hasEntities(analysis)) return handleCommand(turn, { confirm: false });
+      if (analysis.isNo && !hasEntities(analysis)) return cancel(turn);
       if (newIntent && newIntent !== pending.intent) {
         if (pending.intent === null) pending.intent = newIntent; // « dubu biyar » puis « aika zuwa Amina »
         else startIntent(session, newIntent);
       }
-      await mergeEntities(session, analysis);
+      mergeEntities(session, analysis);
       return advance(turn);
     }
 
@@ -537,23 +670,45 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
       const amount = analysis.amounts[0]?.value;
       if (amount) {
         session.pending = { intent: null, params: { amount } };
-        session.state = "CHOOSING";
-        turn.status = "NEEDS_CLARIFICATION";
         say(turn, "amount.alone", { amount: formatAmount(amount) });
         offer(turn, [
           ["opt.transfer", { intent: "TRANSFER", keep: true }],
           ["opt.airtime", { intent: "BUY_AIRTIME", keep: true }],
           ["opt.fees", { intent: "CHECK_FEES", keep: true }]
         ]);
-        return;
+        return clarify(turn, "intent");
       }
       startIntent(session, "TRANSFER"); // un numéro/nom seul : très probablement un envoi
-      await mergeEntities(session, analysis);
+      mergeEntities(session, analysis);
       return advance(turn);
     }
     startIntent(session, newIntent);
-    await mergeEntities(session, analysis);
+    mergeEntities(session, analysis);
     return advance(turn);
+  }
+
+  // -------------------------------------------------------------------------
+  // Point d'entrée
+  // -------------------------------------------------------------------------
+
+  /**
+   * La conversation est attachée au NUMÉRO de l'utilisateur, pas au canal :
+   * commencer en USSD et finir sur le web retrouve l'opération en attente.
+   */
+  function getSession({ userId, lang, channel, channelSession }) {
+    const key = normalizePhone(userId) || userId;
+    let session = sessions.get(key);
+    const isNew = !session;
+    if (!session) {
+      session = { key, userId, lang: LANGS.includes(lang) ? lang : defaultLang, state: "IDLE", pending: null, options: [], createdAt: Date.now() };
+      sessions.set(key, session);
+    }
+    const switchedChannel = !isNew && (session.channel !== channel || session.channelSession !== channelSession);
+    if (switchedChannel) session.options = []; // les numéros d'options d'un autre écran ne valent plus
+    session.channel = channel;
+    session.channelSession = channelSession;
+    session.updatedAt = Date.now();
+    return { session, switchedChannel };
   }
 
   function publicParams(session, turnIntent) {
@@ -561,10 +716,11 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
     const out = {};
     if (p.amount !== undefined) out.amount = p.amount;
     if (p.amountCandidates) out.amount_candidates = p.amountCandidates;
-    if (p.beneficiary) out.beneficiary = { name: p.beneficiary.name, phone: p.beneficiary.phone };
+    if (p.beneficiary) out.beneficiary = p.beneficiary.name;
+    if (p.beneficiary) out.beneficiary_phone = p.beneficiary.phone;
     else if (p.beneficiaryQuery) out.beneficiary_query = p.beneficiaryQuery;
     if (p.phone && turnIntent === "BUY_AIRTIME") out.phone = p.phone;
-    if (p.method ?? p.methodExplicit) out.method = p.method ?? p.methodExplicit;
+    if (p.operator) out.operator = p.operator;
     if (p.fees !== undefined) out.fees = p.fees;
     if (p.total !== undefined) out.total = p.total;
     if (p.biller) out.biller = p.biller;
@@ -577,40 +733,55 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
 
   /**
    * Traite un message venant de n'importe quel canal.
-   * @param {{session_id: string, text: string, channel?: string, lang?: string, user_id?: string}} input
+   * @param {{text: string, user_id: string, channel?: string, lang?: string|null, session_id?: string,
+   *          trace_id?: string, timeout_ms?: number, bank_base_url?: string}} input
    */
-  async function handle(input) {
+  function handle(input) {
+    const deadline = input.timeout_ms ? Date.now() + input.timeout_ms : undefined;
+    return runTurn({ traceId: input.trace_id, deadline, bankBaseUrl: input.bank_base_url }, () => handleTurn(input));
+  }
+
+  async function handleTurn(input) {
     const t0 = performance.now();
     const channel = input.channel ?? "web";
-    const sessionId = input.session_id ?? randomUUID();
-    const session = getSession(sessionId, { userId: input.user_id, lang: input.lang, channel });
-    const text = String(input.text ?? "").slice(0, 500);
-    const turn = newTurn(session);
+    const userId = input.user_id ?? input.session_id ?? "demo";
+    const { session, switchedChannel } = getSession({ userId, lang: input.lang, channel, channelSession: input.session_id });
+    // Langue annoncée par le canal : appliquée quand elle CHANGE (réglage du simulateur),
+    // sans écraser à chaque tour la langue que l'utilisateur emploie réellement.
+    if (input.lang && LANGS.includes(input.lang) && input.lang !== session.announcedLang) {
+      session.lang = input.lang;
+      session.announcedLang = input.lang;
+    }
     session.lastParams = null;
+    const text = String(input.text ?? "").slice(0, 500);
+    const turn = newTurn(session, channel);
     let loggedInput = text;
     let analysis = null;
 
     try {
-      // 0) Sécurité : un code PIN tapé par erreur n'est ni traité ni journalisé.
       if (PIN_RE.test(text) && PIN_DIGITS_RE.test(text)) {
+        // Sécurité : un code PIN tapé par erreur n'est ni traité ni journalisé.
         loggedInput = text.replace(/\d/gu, "•");
         say(turn, "security.pin");
         turn.status = "BLOCKED";
         turn.intent = "SECURITY_WARNING";
-        setIdle(session);
+        turn.declared = "UNKNOWN";
       } else if (/^\s*$|^[*#][\d*#]+$/u.test(text)) {
-        // 1) Code USSD (*123#) ou message vide : menu principal
+        // Ouverture de session (*123# ou message vide)
         session.options = [];
-        setIdle(session);
-        offerMenu(turn);
+        if (session.state === "AWAITING_CONFIRMATION" && session.pending?.params?.confirm) {
+          say(turn, "pending.reminder");
+          repeatConfirmation(turn);
+        } else {
+          setIdle(session);
+          offerMenu(turn);
+        }
       } else {
-        // 2) Choix d'une option numérotée (USSD, GAB, boutons…)
         const choice = session.options.find((o) => o.key === text.trim());
         session.options = [];
         if (choice) {
           await handleCommand(turn, choice.value);
         } else {
-          // 3) Texte libre
           analysis = understand(text);
           let langChanged = false;
           const target =
@@ -620,7 +791,14 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
             session.lang = target;
             langChanged = true;
           }
-          await handleText(turn, analysis, langChanged);
+          // Reprise sur un autre canal avec une opération en attente : on la signale.
+          const continuing = analysis.isYes || analysis.isNo || hasEntities(analysis) || langChanged;
+          if (switchedChannel && session.state === "AWAITING_CONFIRMATION" && !continuing && session.pending?.params?.confirm) {
+            say(turn, "pending.reminder");
+            repeatConfirmation(turn);
+          } else {
+            await handleText(turn, analysis, langChanged);
+          }
         }
       }
     } catch (error) {
@@ -629,6 +807,7 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
       say(turn, "error.backend");
       turn.status = "FAILED";
       turn.errors.push(error.code ?? error.message);
+      if (!(error instanceof BackendError)) console.error(error);
       setIdle(session);
     }
 
@@ -636,15 +815,19 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
     const intent = turn.intent ?? session.pending?.intent ?? analysis?.intent ?? null;
     const visible = turn.messages.filter((m) => !m.hidden);
     const unvalidated = [...new Set(turn.messages.filter((m) => !m.validated).map((m) => m.key))];
+    const declared = turn.declared ?? (turn.status === "NEEDS_INFO" || turn.status === "NEEDS_CLARIFICATION" ? "CLARIFICATION_NEEDED" : TO_STANDARD[intent] ?? "UNKNOWN");
 
     const response = {
-      session_id: session.id,
+      session_id: input.session_id ?? session.key,
+      user_id: session.userId,
       channel,
       lang: session.lang,
       intent,
+      declared_intent: STANDARD_INTENTS.includes(declared) ? declared : "UNKNOWN",
       params: publicParams(session, intent),
       state: session.state,
       status: turn.status,
+      transaction: turn.tx ?? { id: null, status: "none" },
       reply: visible.map((m) => m.text).join("\n"),
       options: turn.options.map(({ key, label }) => ({ key, label })),
       validation: {
@@ -661,9 +844,10 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
             names: analysis.nameQueries
           }
         : null,
+      bank_calls: turnContext().bankCalls ?? [],
       errors: turn.errors,
       duration_ms: 0,
-      trace_id: randomUUID()
+      trace_id: input.trace_id ?? randomUUID()
     };
     response.rendered = formatForChannel(response, channel);
     response.duration_ms = Math.round((performance.now() - t0) * 10) / 10;
@@ -674,12 +858,15 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
       team,
       channel,
       lang: session.lang,
-      session_id: session.id,
+      session_id: response.session_id,
+      user_id: session.userId,
       input: loggedInput,
-      intent: response.intent,
+      intent: response.declared_intent,
       params: response.params,
       reply: response.reply,
       status: response.status,
+      transaction: response.transaction,
+      bank_calls: response.bank_calls,
       duration_ms: response.duration_ms,
       errors: response.errors,
       validation: response.validation
@@ -691,7 +878,7 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
   return {
     handle,
     traces: () => traces,
-    session: (id) => sessions.get(id),
-    resetSession: (id) => sessions.delete(id)
+    session: (id) => sessions.get(normalizePhone(id) || id),
+    resetSession: (id) => sessions.delete(normalizePhone(id) || id)
   };
 }
