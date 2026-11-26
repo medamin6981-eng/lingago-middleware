@@ -19,18 +19,24 @@ export const UI_HA = {
   "common.cancel": "Soke",
   "common.listen": "Saurara",
   "common.stop_listening": "Daina saurare",
+  "common.loading": "Ana lodawa",
+
+  // Barre du haut et barre latérale (web)
+  "shell.greeting": "Sannu {name}",
+  "shell.logout": "Fita",
+  "shell.secure": "Haɗi mai tsaro",
 
   // Accueil
   "home.balance_label": "Kuɗin da ke cikin asusu", // validé (« Solde disponible »)
-  "home.account": "Asusu",
-  "home.quick_actions": { ha: "Ayyuka masu sauri", short: "Ayyuka" },
+  "home.account": "Asusu {phone}",
+  "home.quick_actions": "Me kake so ka yi?",
   "home.action_transfer": { ha: "Aika kuɗi", short: "Aika" }, // validé
-  "home.action_bill": { ha: "Biyan bil", short: "Bil" },
-  "home.action_airtime": { ha: "Katin waya", short: "Kati" },
-  "home.action_history": "Tarihi",
+  "home.action_bill": { ha: "Biya bil", short: "Bil" },
+  "home.action_airtime": { ha: "Sayi katin waya", short: "Katin waya" },
+  "home.action_history": "Ma'amaloli na",
   "home.recent": "Ma'amaloli na kwanan nan", // validé (« Transactions récentes »)
   "home.see_all": { ha: "Duba duka", short: "Duka" },
-  "home.empty": "Babu ma'amala tukuna.",
+  "home.empty": "Babu wata ma'amala tukuna.",
 
   // Envoyer
   "transfer.title": "Aika kuɗi",
@@ -88,12 +94,17 @@ export const UI_HA = {
   "history.col_status": "Matsayi",
   "history.col_amount": "Adadi",
 
-  // Libellés d'opérations
-  "tx.transfer_in": "Kuɗin da aka karɓa", // validé (« Transfert reçu »)
-  "tx.transfer_out": "Kuɗin da aka aika",
-  "tx.airtime": "Katin waya",
-  "tx.bill": "Biyan bil",
+  // Libellés d'opérations (textes réels : « Reçu de {name} », « Envoi à {name} »…)
+  "tx.transfer_in": "Karɓa daga {name}",
+  "tx.transfer_out": "Aikawa zuwa {name}",
+  "tx.airtime": "Katin waya {operator}",
+  "tx.bill": "Bil {biller}",
   "tx.withdrawal": "Cire kuɗi",
+  // Pastilles de statut (16 caractères max)
+  "tx.status.pending": "Ana jira",
+  "tx.status.confirmed": "An kammala",
+  "tx.status.cancelled": "An soke",
+  "tx.status.failed": "Bai yi nasara ba",
 
   // Facturiers (noms propres conservés)
   "biller.ENEO": "ENEO (wutar lantarki)",

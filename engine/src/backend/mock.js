@@ -28,10 +28,10 @@ export function createMockBackend() {
   };
 
   const transactions = [
-    { id: "TRX-0991", type: "transfer", from: "237670112233", to: "237690000001", amount: 25000, fees: 150, status: "completed", date: "2026-11-21" },
-    { id: "TRX-0984", type: "bill", from: "237690000001", to: "ENEO", amount: 18450, fees: 100, status: "completed", date: "2026-11-19" },
-    { id: "TRX-0970", type: "airtime", from: "237690000001", to: "237690000001", amount: 2000, fees: 0, status: "completed", date: "2026-11-15" },
-    { id: "TRX-0888", type: "transfer", from: "237690000001", to: "237677123456", amount: 10000, fees: 150, status: "completed", date: "2026-10-28" }
+    { id: "TRX-0991", type: "transfer", from: "237670112233", to: "237690000001", amount: 25000, fees: 150, status: "confirmed", date: "2026-11-21" },
+    { id: "TRX-0984", type: "bill", from: "237690000001", to: "ENEO", amount: 18450, fees: 100, status: "confirmed", date: "2026-11-19" },
+    { id: "TRX-0970", type: "airtime", from: "237690000001", to: "237690000001", amount: 2000, fees: 0, status: "confirmed", date: "2026-11-15" },
+    { id: "TRX-0888", type: "transfer", from: "237690000001", to: "237677123456", amount: 10000, fees: 150, status: "confirmed", date: "2026-10-28" }
   ];
 
   const account = (id) => {
@@ -150,7 +150,7 @@ export function createMockBackend() {
       }
       src.balance -= total;
       if (tx.type === "transfer") account(tx.to).balance += tx.amount;
-      tx.status = "completed";
+      tx.status = "confirmed";
       return { ...publicTx(tx), balance: src.balance };
     },
 

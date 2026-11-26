@@ -81,7 +81,7 @@ test("Connecteur SAFINUM : en-têtes, cycle en attente → confirmation au tour 
 
     ({ body } = await handleGatewayTurn(engine, payload(base, phone, "Ee", "trace-B")));
     assert.equal(body.interpretation.intent, "CONFIRM");
-    assert.equal(body.transaction.status, "completed");
+    assert.equal(body.transaction.status, "confirmed");
 
     // Chaque appel porte la clé ET le trace_id de son tour.
     assert.ok(calls.length >= 4);

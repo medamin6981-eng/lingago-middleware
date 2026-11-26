@@ -46,7 +46,7 @@ test("2. Transfert : relecture (montant, frais, total) PUIS arrêt ; confirmatio
   assert.equal(r.params.reference, undefined);
   r = await say("Ee");
   assert.equal(r.declared_intent, "CONFIRM");
-  assert.equal(r.transaction.status, "completed");
+  assert.equal(r.transaction.status, "confirmed");
   assert.match(r.reply, /119 950 FCFA/); // 125 000 - 5 050
 });
 test("2. Transfert — numéro de téléphone, français", async () => {
@@ -175,7 +175,7 @@ test("9. Initier en USSD, reprendre sur le web avec le même numéro : opératio
   assert.match(r.reply, /Kana da ma'amala da ke jira/); // opération en attente signalée
   assert.equal(r.transaction.id, txId);
   r = await engine.handle({ user_id: phone, session_id: "web-1", channel: "web", text: "Ee" });
-  assert.equal(r.transaction.status, "completed");
+  assert.equal(r.transaction.status, "confirmed");
   r = await engine.handle({ user_id: phone, session_id: "ussd-2", channel: "ussd", text: "Ee" });
   assert.notEqual(r.declared_intent, "CONFIRM"); // rien à reconfirmer : pas de double débit
 });
@@ -217,7 +217,7 @@ test("Contrat : champs obligatoires, intentions de la liste officielle, USSD ≤
     assert.ok(STANDARD_INTENTS.includes(body.interpretation.intent), body.interpretation.intent);
     assert.ok(septets(body.response.text) <= 182, `${septets(body.response.text)} septets : ${body.response.text}`);
     assert.doesNotMatch(body.response.text, /[ɗƙɓ«»·]/u);
-    assert.ok(["none", "pending", "completed", "cancelled", "failed"].includes(body.transaction.status));
+    assert.ok(["none", "pending", "confirmed", "cancelled", "failed"].includes(body.transaction.status));
   }
 });
 test("Contrat : langue annoncée « fr » respectée, haoussa renvoyé en « hau »", async () => {
@@ -249,7 +249,7 @@ test("Nombres haoussa : lecture et écriture cohérentes", () => {
 test("Écrans mobile/web : toutes les clés, emplacements et chiffres intacts, max_chars, langue hau", async () => {
   const strings = {
     "nav.home": { text: "Accueil", context: "Onglet", max_chars: 12 },
-    "home.quick_actions": { text: "Actions rapides", max_chars: 10 },
+    "home.action_transfer": { text: "Envoyer de l'argent", max_chars: 6 },
     "review.total": { text: "Total débité", context: "Libellé de ligne", max_chars: null },
     "error.INSUFFICIENT_FUNDS": { text: "Solde insuffisant : il vous manque {missing}.", max_chars: null },
     "transfer.amount_hint": { text: "Jusqu'à 500 000 FCFA par opération", max_chars: null },
@@ -260,7 +260,7 @@ test("Écrans mobile/web : toutes les clés, emplacements et chiffres intacts, m
   assert.equal(body.language, "hau");
   assert.deepEqual(Object.keys(body.strings).sort(), Object.keys(strings).sort()); // rien d'oublié
   assert.equal(body.strings["nav.home"], "Gida");
-  assert.ok([...body.strings["home.quick_actions"]].length <= 10);
+  assert.ok([...body.strings["home.action_transfer"]].length <= 6);
   assert.match(body.strings["error.INSUFFICIENT_FUNDS"], /\{missing\}/u);
   assert.match(body.strings["transfer.amount_hint"], /500 000 FCFA/u);
   assert.match(body.strings["transfer.fee_preview"], /\{fee\}/u);
