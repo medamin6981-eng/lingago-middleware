@@ -269,3 +269,35 @@ test("Écrans mobile/web : toutes les clés, emplacements et chiffres intacts, m
   const fr = await handleGatewayTurn(null, { channel: "web", type: "ui_translation", language: "fr", strings });
   assert.equal(fr.body.strings["nav.home"], "Accueil");
 });
+
+// USSD : écran de choix de langue --------------------------------------------------------------
+test("USSD : 1er *123# → choix de langue (langue annoncée en premier), choix retenu pour le numéro", async () => {
+  const engine = createEngine({ backend: createMockBackend() });
+  const turn = (text, extra = {}) =>
+    handleGatewayTurn(engine, gatewayPayload({ trace_id: `t${Math.random()}`, input: { type: "menu", text }, language: "hau", ...extra }));
+  let { body } = await turn("");
+  assert.match(body.response.text, /^Zabi harshe \/ Choisissez la langue :\n1\. Hausa\n2\. Francais$/u);
+  ({ body } = await turn("2"));
+  assert.equal(body.interpretation.intent, "LANGUAGE_SWITCH");
+  assert.equal(body.interpretation.language, "fr");
+  assert.match(body.response.text, /^Que voulez-vous faire \?/u);
+  assert.match(body.response.text, /0\. Harshe\/Langue/u);
+  // Nouvelle session USSD, même numéro : directement le menu, dans la langue choisie.
+  ({ body } = await turn("", { session_id: "s2" }));
+  assert.match(body.response.text, /^Que voulez-vous faire \?/u);
+  // « 0 » rouvre le choix ; « 2 » = haoussa (la langue actuelle est proposée en premier).
+  ({ body } = await turn("0", { session_id: "s2" }));
+  assert.match(body.response.text, /1\. Francais\n2\. Hausa/u);
+  ({ body } = await turn("2", { session_id: "s2" }));
+  assert.match(body.response.text, /^Me kake so ka yi\?/u);
+});
+test("USSD : opération en attente rappelée juste après le choix de langue", async () => {
+  const engine = createEngine({ backend: createMockBackend() });
+  const phone = "237690000001";
+  await engine.handle({ user_id: phone, session_id: "web-1", channel: "web", text: "Aika dubu biyar zuwa Ibrahim" });
+  let r = await engine.handle({ user_id: phone, session_id: "ussd-1", channel: "ussd", text: "" });
+  assert.match(r.reply, /Zaɓi harshe/u); // la personne n'a pas encore choisi en USSD… mais a écrit en haoussa
+  r = await engine.handle({ user_id: phone, session_id: "ussd-1", channel: "ussd", text: "1" });
+  assert.match(r.reply, /Kana da ma'amala da ke jira/u);
+  assert.equal(r.status, "PENDING_CONFIRMATION");
+});

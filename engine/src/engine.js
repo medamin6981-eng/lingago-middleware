@@ -89,14 +89,27 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
     turn.options = items.map(([labelKey, value, labelParams], index) => {
       const label = labelKey ? render(labelKey, turn.session.lang, labelParams) : { text: value.label, validated: true };
       if (labelKey) turn.messages.push({ ...label, hidden: true }); // compte pour la validation
-      return { key: String(index + 1), label: label.text, value };
+      return { key: value.optionKey ?? String(index + 1), label: label.text, value };
     });
   }
 
   const offerMenu = (turn) => {
     say(turn, "menu.title");
-    const other = LANGS.find((l) => l !== turn.session.lang);
-    offer(turn, [...MENU_ITEMS, [`opt.lang.${other}`, { lang: other }]]);
+    offer(turn, [...MENU_ITEMS, ["opt.language", { openLanguages: true, optionKey: "0" }]]);
+  };
+
+  /**
+   * Écran de choix de langue (USSD, au premier *123# d'un numéro).
+   * Chaque langue est écrite dans sa propre langue : on ne parle français à personne.
+   * La langue annoncée par la passerelle est proposée en premier.
+   */
+  const LANG_LABELS = { ha: "Hausa", fr: "Français" };
+  const offerLanguages = (turn) => {
+    const order = [turn.session.lang, ...LANGS.filter((l) => l !== turn.session.lang)];
+    say(turn, "lang.choose");
+    offer(turn, order.map((l) => [null, { chooseLang: l, label: LANG_LABELS[l] }]));
+    turn.status = "NEEDS_INFO";
+    turn.declared = "UNKNOWN";
   };
   const offerYesNo = (turn) => offer(turn, [["opt.yes", { confirm: true }], ["opt.no", { confirm: false }]]);
 
@@ -560,7 +573,24 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
   // -------------------------------------------------------------------------
   async function handleCommand(turn, cmd) {
     const session = turn.session;
+    if (cmd.openLanguages) return offerLanguages(turn);
+    if (cmd.chooseLang) {
+      // Choix fait dans l'écran de langue : retenu pour ce numéro, puis on enchaîne.
+      session.lang = cmd.chooseLang;
+      session.langChosen = true;
+      if (session.state === "AWAITING_CONFIRMATION" && session.pending?.params?.confirm) {
+        say(turn, "pending.reminder");
+        repeatConfirmation(turn);
+      } else if (session.pending && session.state !== "IDLE") {
+        await advance(turn);
+      } else {
+        offerMenu(turn);
+      }
+      turn.declared = "LANGUAGE_SWITCH";
+      return;
+    }
     if (cmd.lang) {
+      session.langChosen = true;
       session.lang = cmd.lang;
       say(turn, "lang.changed");
       turn.declared = "LANGUAGE_SWITCH";
@@ -769,7 +799,9 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
       } else if (/^\s*$|^[*#][\d*#]+$/u.test(text)) {
         // Ouverture de session (*123# ou message vide)
         session.options = [];
-        if (session.state === "AWAITING_CONFIRMATION" && session.pending?.params?.confirm) {
+        if (channel === "ussd" && !session.langChosen) {
+          offerLanguages(turn); // 1er contact de ce numéro : choix de la langue d'abord
+        } else if (session.state === "AWAITING_CONFIRMATION" && session.pending?.params?.confirm) {
           say(turn, "pending.reminder");
           repeatConfirmation(turn);
         } else {
@@ -791,6 +823,7 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
             session.lang = target;
             langChanged = true;
           }
+          if (analysis.langSwitch) session.langChosen = true; // demande explicite (« parle en français »)
           // Reprise sur un autre canal avec une opération en attente : on la signale.
           const continuing = analysis.isYes || analysis.isNo || hasEntities(analysis) || langChanged;
           if (switchedChannel && session.state === "AWAITING_CONFIRMATION" && !continuing && session.pending?.params?.confirm) {

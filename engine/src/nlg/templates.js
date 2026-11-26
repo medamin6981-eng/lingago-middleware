@@ -14,15 +14,15 @@
 export const TEMPLATES = {
   // --- Menu -------------------------------------------------------------
   "menu.title": { fr: "Que voulez-vous faire ?", ha: "Me kake so ka yi?", haValidated: false },
-  "opt.balance": { fr: "Consulter mon solde", ha: "Duba ma'aunin asusu", haValidated: false },
+  "opt.balance": { fr: "Mon solde", ha: "Duba ma'aunin asusu", haValidated: false },
   "opt.transfer": { fr: "Envoyer de l'argent", ha: "Aika kuɗi", haValidated: true },
-  "opt.fees": { fr: "Consulter les frais", ha: "Duba kuɗin sabis", haValidated: true },
+  "opt.fees": { fr: "Frais d'envoi", ha: "Duba kuɗin sabis", haValidated: true },
   "opt.history": { fr: "Historique", ha: "Tarihin ma'amaloli", haValidated: false },
   "opt.airtime": { fr: "Acheter du crédit", ha: "Sayi katin waya", haValidated: false },
-  "opt.bill": { fr: "Payer une facture", ha: "Biya kuɗin wuta ko ruwa", haValidated: false },
-  "opt.glossary": { fr: "Comprendre un mot", ha: "Bayanin kalmomi", haValidated: false },
-  "opt.lang.fr": { fr: "Français", ha: "Faransanci", haValidated: false },
-  "opt.lang.ha": { fr: "Haoussa", ha: "Hausa", haValidated: false },
+  "opt.bill": { fr: "Payer une facture", ha: "Biya bil", haValidated: false },
+  "opt.glossary": { fr: "Expliquer un mot", ha: "Bayanin kalmomi", haValidated: false },
+  "opt.language": { fr: "Harshe/Langue", ha: "Harshe/Langue", haValidated: false },
+  "lang.choose": { fr: "Zaɓi harshe / Choisissez la langue :", ha: "Zaɓi harshe / Choisissez la langue :", haValidated: false },
   "opt.yes": { fr: "Oui, je confirme", ha: "Ee, na tabbatar", haValidated: false },
   "opt.no": { fr: "Non, annuler", ha: "A'a, soke", haValidated: false },
 
