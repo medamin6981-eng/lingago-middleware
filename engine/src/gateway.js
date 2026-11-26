@@ -8,6 +8,8 @@
 //           interpretation: { intent, parameters, language },
 //           transaction: { id, status } }
 
+import { handleUiTranslation } from "./ui/translate.js";
+
 const LANG_IN = { fr: "fr", hau: "ha", ha: "ha" }; // codes ISO 639-3 du bac à sable → codes internes
 const LANG_OUT = { ha: process.env.LANG_CODE_HA ?? "hau", fr: "fr" };
 
@@ -18,6 +20,12 @@ export const gatewayLog = [];
 export async function handleGatewayTurn(engine, payload) {
   gatewayLog.unshift({ at: new Date().toISOString(), payload });
   if (gatewayLog.length > 50) gatewayLog.length = 50;
+
+  // Mobile et web : traduction des écrans de l'application (pas de conversation).
+  if (payload.type === "ui_translation" || (payload.strings && typeof payload.strings === "object")) {
+    const { body, stats } = handleUiTranslation(payload);
+    return { body, ui: stats };
+  }
 
   const channel = payload.channel ?? "web";
   const input = payload.input ?? {};

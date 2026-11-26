@@ -244,3 +244,28 @@ test("Nombres haoussa : lecture et écriture cohérentes", () => {
   assert.deepEqual(extractAmounts("5k").map((a) => a.value), [5000]);
   assert.deepEqual(extractAmounts("un transfert").map((a) => a.value), []);
 });
+
+// Mobile et web : traduction des écrans ---------------------------------------------------------
+test("Écrans mobile/web : toutes les clés, emplacements et chiffres intacts, max_chars, langue hau", async () => {
+  const strings = {
+    "nav.home": { text: "Accueil", context: "Onglet", max_chars: 12 },
+    "home.quick_actions": { text: "Actions rapides", max_chars: 10 },
+    "review.total": { text: "Total débité", context: "Libellé de ligne", max_chars: null },
+    "error.INSUFFICIENT_FUNDS": { text: "Solde insuffisant : il vous manque {missing}.", max_chars: null },
+    "transfer.amount_hint": { text: "Jusqu'à 500 000 FCFA par opération", max_chars: null },
+    "transfer.fee_preview": { text: "Frais : {fee}", max_chars: null },
+    "cle.inconnue": { text: "Texte jamais vu {name}", max_chars: null }
+  };
+  const { body } = await handleGatewayTurn(null, { channel: "mobile", type: "ui_translation", language: "hau", screen: "review", strings });
+  assert.equal(body.language, "hau");
+  assert.deepEqual(Object.keys(body.strings).sort(), Object.keys(strings).sort()); // rien d'oublié
+  assert.equal(body.strings["nav.home"], "Gida");
+  assert.ok([...body.strings["home.quick_actions"]].length <= 10);
+  assert.match(body.strings["error.INSUFFICIENT_FUNDS"], /\{missing\}/u);
+  assert.match(body.strings["transfer.amount_hint"], /500 000 FCFA/u);
+  assert.match(body.strings["transfer.fee_preview"], /\{fee\}/u);
+  assert.doesNotMatch(body.strings["transfer.fee_preview"], /\{total\}/u);
+  assert.equal(body.strings["cle.inconnue"], "Texte jamais vu {name}"); // jamais inventé
+  const fr = await handleGatewayTurn(null, { channel: "web", type: "ui_translation", language: "fr", strings });
+  assert.equal(fr.body.strings["nav.home"], "Accueil");
+});

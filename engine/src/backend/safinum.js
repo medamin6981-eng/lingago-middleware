@@ -152,8 +152,9 @@ export function createSafinumBackend({
     async createTransaction({ from, kind, amount, to, biller, operator }) {
       const body = { type: kind, from: normalizePhone(from), amount };
       if (kind === "transfer") body.to = normalizePhone(to);
-      if (kind === "airtime") Object.assign(body, { to: normalizePhone(to ?? from), operator });
-      if (kind === "bill") Object.assign(body, { to: biller, biller });
+      // Doc : l'opérateur est déduit du préfixe de « to » ; un operator contradictoire est refusé.
+      if (kind === "airtime") body.to = normalizePhone(to ?? from);
+      if (kind === "bill") body.biller = biller;
       return mapTx(await call("POST", "transactions", body));
     },
 

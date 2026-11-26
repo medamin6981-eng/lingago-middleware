@@ -30,6 +30,7 @@ const { createMockBackend } = await import("./backend/mock.js");
 const { createSafinumBackend } = await import("./backend/safinum.js");
 const { handleGatewayTurn, gatewayLog } = await import("./gateway.js");
 const { CHANNELS } = await import("./channels/format.js");
+const { uiSeen } = await import("./ui/translate.js");
 
 const PORT = Number(process.env.PORT ?? 3000);
 const backend = process.env.BACKEND === "safinum" ? createSafinumBackend() : createMockBackend();
@@ -75,7 +76,14 @@ const server = createServer(async (req, res) => {
       if (req.method !== "POST") return send(res, 200, { status: "ok", team: process.env.TEAM ?? "Lingago" });
       const payload = await readJson(req);
       try {
-        const { body, engine: r } = await handleGatewayTurn(engine, payload);
+        const { body, engine: r, ui } = await handleGatewayTurn(engine, payload);
+        if (ui) {
+          console.log(
+            `[${payload.channel}] écran « ${ui.screen} » → ${body.language} · ${ui.total} textes` +
+              ` (catalogue ${ui.catalogue}, dictionnaire ${ui.dictionnaire}, restés en français ${ui.francais}) · ${ui.ms} ms`
+          );
+          return send(res, 200, body);
+        }
         console.log(
           `[${payload.channel}] ${payload.phone ?? "?"} « ${String(payload.input?.text ?? "").slice(0, 60)} » → ${body.interpretation.intent}` +
             ` · ${r.status} · tx ${body.transaction.id ?? "-"}/${body.transaction.status} · ${r.bank_calls.length} appel(s) banque · ${r.duration_ms} ms`
@@ -84,6 +92,10 @@ const server = createServer(async (req, res) => {
       } catch (error) {
         console.error("Erreur middleware :", error);
         // Toujours une réponse valide : mieux vaut « non compris » qu'un INVALID_RESPONSE.
+        if (payload.type === "ui_translation") {
+          const strings = Object.fromEntries(Object.entries(payload.strings ?? {}).map(([k, v]) => [k, v?.text ?? String(v)]));
+          return send(res, 200, { language: payload.language ?? "fr", strings });
+        }
         return send(res, 200, {
           response: { text: "Service momentanément indisponible. / Sabis ba ya aiki yanzu.", end_session: false, options: [] },
           interpretation: { intent: "UNKNOWN", parameters: {}, language: "fr" },
@@ -105,6 +117,10 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/v1/traces") {
       const limit = Math.min(500, Number(url.searchParams.get("limit") ?? 50));
       return send(res, 200, engine.traces().slice(0, limit));
+    }
+
+    if (req.method === "GET" && url.pathname === "/v1/ui-strings") {
+      return send(res, 200, Object.fromEntries([...uiSeen.entries()].sort()));
     }
 
     if (req.method === "GET" && url.pathname === "/v1/gateway-log") {
