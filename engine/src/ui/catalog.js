@@ -48,9 +48,12 @@ export const UI_HA = {
   "transfer.fee_preview": "Kuɗin sabis: {fee} · Jimla: {total}",
 
   // Bulles d'aide : pour quelqu'un qui n'a jamais eu de compte bancaire
-  "help.beneficiary": "Mai karɓa shi ne mutumin da zai karɓi kuɗin da ka aika.",
-  "help.limit": "Iyakar kuɗi ita ce mafi yawan adadin da za ka iya aika a lokaci ɗaya.",
-  "help.fee": "Kuɗin sabis su ne ƙarin kuɗin da ake cirewa idan ka yi ma'amala, kamar tura kuɗi.",
+  "help.beneficiary":
+    "Mai karɓa shi ne mutumin da zai karɓi kuɗin da ka aika. Ka tabbata sunansa da lambar wayarsa daidai ne kafin ka ci gaba.",
+  "help.limit":
+    "Iyakar kuɗi ita ce mafi yawan adadin da za ka iya aika a ma'amala ɗaya. Ba za a karɓi adadin da ya fi haka ba.",
+  "help.fee":
+    "Kuɗin sabis su ne ƙarin kuɗin da ake cirewa idan ka aika kuɗi. Jimlar da za a cire daga asusunka = adadin da ka aika + kuɗin sabis.",
 
   // Payer
   "pay.title": "Biyan kuɗi",
@@ -81,6 +84,7 @@ export const UI_HA = {
   "receipt.reference": "Lambar shaida",
   "receipt.new_balance": "Sabon ma'aunin asusu",
   "receipt.done": "Gama",
+  "receipt.transaction": "Ma'amala",
   "receipt.transfer": "An aika kuɗi", // validé
   "receipt.airtime": "An saya katin waya",
   "receipt.bill": "An biya bil",
@@ -93,6 +97,10 @@ export const UI_HA = {
   "history.col_label": "Bayani",
   "history.col_status": "Matsayi",
   "history.col_amount": "Adadi",
+  "history.filter": "Tace",
+  "history.filter_all": "Duka",
+  "history.filter_out": { ha: "Kuɗin fita", short: "Fita" },
+  "history.filter_in": { ha: "Kuɗin shiga", short: "Shiga" },
 
   // Libellés d'opérations (textes réels : « Reçu de {name} », « Envoi à {name} »…)
   "tx.transfer_in": "Karɓa daga {name}",

@@ -301,3 +301,17 @@ test("USSD : opération en attente rappelée juste après le choix de langue", a
   assert.match(r.reply, /Kana da ma'amala da ke jira/u);
   assert.equal(r.status, "PENDING_CONFIRMATION");
 });
+
+test("Historique (écran) : filtres traduits ; glossaire USSD paginé sous 182 septets", async () => {
+  const { body } = await handleGatewayTurn(null, {
+    channel: "web", type: "ui_translation", language: "hau", screen: "history",
+    strings: { "history.filter_all": { text: "Tout", max_chars: 12 }, "history.filter_out": { text: "Sorties", max_chars: 6 }, "history.filter_in": { text: "Entrées", max_chars: 12 } }
+  });
+  assert.deepEqual(body.strings, { "history.filter_all": "Duka", "history.filter_out": "Fita", "history.filter_in": "Kuɗin shiga" });
+  const engine = createEngine({ backend: createMockBackend() });
+  for (const text of ["", "1", "7", "9", "9"]) {
+    const r = await handleGatewayTurn(engine, gatewayPayload({ trace_id: `g${Math.random()}`, input: { type: "menu", text } }));
+    assert.ok(septets(r.body.response.text) <= 182);
+    assert.doesNotMatch(r.body.response.text, /\.\.\./u); // jamais coupé
+  }
+});

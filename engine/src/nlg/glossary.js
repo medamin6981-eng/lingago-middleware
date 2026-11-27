@@ -39,6 +39,13 @@ export const GLOSSARY = {
     ha: "Lambar sirri (PIN) lamba ce ta sirri da kai kaɗai ka sani. Kada ka taɓa bayyana ta ga kowa, ko da ma'aikacin banki ne.",
     haValidated: false
   },
+  TOTAL: {
+    synonyms: { fr: ["total", "total a debiter", "total debite"], ha: ["jimla", "jimlar da za a cire"] },
+    label: { fr: "Total débité", ha: "Jimlar da za a cire" },
+    fr: "Le total débité est la somme qui sort de votre compte : le montant envoyé plus les frais.",
+    ha: "Jimlar da za a cire ita ce kuɗin da zai fita daga asusunka: adadin da ka aika tare da kuɗin sabis.",
+    haValidated: false
+  },
   HISTORY: {
     synonyms: { fr: ["historique", "releve"], ha: ["tarihi", "tarihin ma'amaloli"] },
     label: { fr: "Historique", ha: "Tarihin ma'amaloli" },
@@ -75,6 +82,9 @@ export const GLOSSARY = {
     haValidated: false
   }
 };
+
+// Ordre de présentation (les plus utiles d'abord ; l'USSD les affiche par pages).
+export const GLOSSARY_ORDER = ["FEES", "LIMIT", "BENEFICIARY", "BALANCE", "TOTAL", "INSUFFICIENT_FUNDS", "PIN", "REFERENCE", "TRANSFER", "HISTORY", "MOBILE_MONEY"];
 
 export function explain(termId, lang) {
   const entry = GLOSSARY[termId];

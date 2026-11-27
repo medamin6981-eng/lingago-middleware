@@ -22,7 +22,7 @@ import { understand, LANGS } from "./nlu/index.js";
 import { normalize } from "./nlu/normalize.js";
 import { formatAmount } from "./nlu/numbers.js";
 import { render } from "./nlg/templates.js";
-import { GLOSSARY, explain } from "./nlg/glossary.js";
+import { GLOSSARY, GLOSSARY_ORDER, explain } from "./nlg/glossary.js";
 import { formatForChannel } from "./channels/format.js";
 import { BackendError, normalizePhone, displayPhone, operatorFromPhone } from "./backend/common.js";
 import { runTurn, turnContext } from "./context.js";
@@ -488,8 +488,15 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
 
       case "EXPLAIN_TERM": {
         if (!p.term) {
+          // USSD : 5 mots par écran (182 septets) + « 9. Gaba/Suite » ; ailleurs : tout.
+          const ids = GLOSSARY_ORDER.filter((id) => GLOSSARY[id]);
+          const size = turn.channel === "ussd" ? 5 : ids.length;
+          const page = p.termPage ?? 0;
+          const slice = ids.slice(page * size, page * size + size);
           say(turn, "explain.which");
-          offer(turn, Object.entries(GLOSSARY).map(([id, entry]) => [null, { explain: id, label: entry.label[lang] ?? entry.label.fr }]));
+          const items = slice.map((id) => [null, { explain: id, label: GLOSSARY[id].label[lang] ?? GLOSSARY[id].label.fr }]);
+          if ((page + 1) * size < ids.length) items.push(["opt.more", { termPage: page + 1, optionKey: "9" }]);
+          offer(turn, items);
           return clarify(turn, "term", "NEEDS_INFO");
         }
         const e = explain(p.term, lang);
@@ -626,6 +633,7 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
     if (cmd.setBiller) p.biller = cmd.setBiller;
     if (cmd.setOperator) p.operator = cmd.setOperator;
     if (cmd.explain) p.term = cmd.explain;
+    if (cmd.termPage !== undefined) p.termPage = cmd.termPage;
     return advance(turn);
   }
 

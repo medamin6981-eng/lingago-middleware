@@ -56,7 +56,12 @@ function reconcile(candidate, source) {
   }
   const missing = srcPh.filter((p) => !out.includes(p));
   if (missing.length) out = `${out.replace(/[\s.:]+$/u, "")}: ${missing.join(" ")}`;
-  for (const n of numbers(source)) if (!out.includes(n)) return null; // montant altéré : refus
+  const lost = numbers(source).filter((n) => !out.includes(n));
+  if (lost.length) {
+    // Explication sans chiffre (ex. bulle « plafond ») : on recopie le montant source tel quel.
+    if (numbers(out).length) return null; // chiffres différents : refus
+    out = `${out.replace(/[\s.]+$/u, "")} (${lost.join(", ")}).`;
+  }
   return out;
 }
 

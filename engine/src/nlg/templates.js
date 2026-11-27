@@ -21,6 +21,7 @@ export const TEMPLATES = {
   "opt.airtime": { fr: "Acheter du crédit", ha: "Sayi katin waya", haValidated: false },
   "opt.bill": { fr: "Payer une facture", ha: "Biya bil", haValidated: false },
   "opt.glossary": { fr: "Expliquer un mot", ha: "Bayanin kalmomi", haValidated: false },
+  "opt.more": { fr: "Suite", ha: "Gaba", haValidated: false },
   "opt.language": { fr: "Harshe/Langue", ha: "Harshe/Langue", haValidated: false },
   "lang.choose": { fr: "Zaɓi harshe / Choisissez la langue :", ha: "Zaɓi harshe / Choisissez la langue :", haValidated: false },
   "opt.yes": { fr: "Oui, je confirme", ha: "Ee, na tabbatar", haValidated: false },
