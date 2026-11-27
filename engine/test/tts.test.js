@@ -25,7 +25,7 @@ function wav(ms, rate = 22050, value = 0) {
 test("Texte prononçable : montants en lettres haoussa, numéros chiffre par chiffre", () => {
   assert.equal(
     speakable("Za ka aika 5 000 FCFA zuwa ga Ibrahim Sali (670 11 22 33). Jimlar: 5 050 FCFA.", "ha"),
-    "za ka aika dubu biyar sefa zuwa ga ibrahim sali (shida bakwai sifiri ɗaya ɗaya biyu biyu uku uku). jimlar: dubu biyar da hamsin sefa."
+    "za ka aika dubu biyar sefa zuwa ga ibrahim sali, shida bakwai sifiri ɗaya ɗaya biyu biyu uku uku. jimlar: dubu biyar da hamsin sefa."
   );
   assert.equal(speakable("Danna 1 don: Ee", "ha"), "danna ɗaya don: ee");
   assert.equal(speakable("Total : 5 050 FCFA", "fr"), "Total : 5050 francs CFA");
@@ -99,4 +99,12 @@ test("haoussa : montants collés (8150 FCFA) et heures (13:12) bien lus", async 
   const { speakable } = await import("../src/tts/speech.js");
   assert.equal(speakable("-8150 FCFA", "ha"), "-dubu takwas da ɗari da hamsin sefa");
   assert.doesNotMatch(speakable("26/11 13:12", "ha"), /:/u);
+});
+
+test("haoussa : parenthèses, barres, tirets et accents français retirés (inconnus de la voix)", async () => {
+  const { speakable } = await import("../src/tts/speech.js");
+  const out = speakable("Zaɓi harshe / Langue / Language: Français – Ibrahim Sali (670 11 22 33).", "ha");
+  assert.doesNotMatch(out, /[()/–̀-ͯ]/u);
+  assert.match(out, /francais/u);
+  assert.match(out, /ɓ/u, "les lettres haoussa restent");
 });

@@ -33,6 +33,20 @@ export function speakable(text, lang) {
     // 4) Minuscules : la voix Murya lit lettre par lettre et ne connaît pas les majuscules
     //    (journal Piper : « Missing phoneme from id map: Z / I / K »).
     t = t.toLocaleLowerCase("ha");
+    // 5) Signes inconnus de la voix Murya (journal Piper « Missing phoneme ») :
+    //    ( ) / – — deviennent des pauses ; accents français retirés (ç → c, é → e).
+    t = t
+      .replace(/[([{]/gu, ", ")
+      .replace(/[)\]}]/gu, ",")
+      .replace(/\s*[/–—|]\s*/gu, ", ")
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .normalize("NFC")
+      .replace(/\s*,\s*(,\s*)+/gu, ", ")
+      .replace(/\s+,/gu, ",")
+      .replace(/,\s*([.!?:;])/gu, "$1")
+      .replace(/\s{2,}/gu, " ")
+      .trim();
   } else {
     // Les voix française et anglaise lisent les chiffres ; on aide pour la devise et les numéros.
     t = t.replace(PHONE_RE, (m) => m.replace(/\D/gu, "").replace(/(\d)(?=\d)/gu, "$1 "));
