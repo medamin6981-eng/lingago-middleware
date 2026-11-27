@@ -96,3 +96,28 @@ test("Guichet : écrans traduits (contrat ui_translation), toutes les clés rend
   assert.match(body.strings["atm.confirm_amount"], /\{amount\}/u);
   for (const [k, v] of Object.entries(strings)) assert.ok(body.strings[k].length <= v.max_chars, k);
 });
+
+test("Guichet : les 20 textes réels du simulateur traduits en haoussa et en anglais, sans dépassement", async () => {
+  const src = {
+    "atm.another": ["Une autre opération ?", 40], "atm.available": ["Service disponible 24h/24", 40],
+    "atm.balance_title": ["Solde disponible", 40], "atm.bank": ["Banque Safinum", 40],
+    "atm.cancel_hint": ["Touche rouge : annuler", 40], "atm.goodbye": ["Merci et à bientôt", 40],
+    "atm.insert_card": ["Insérez votre carte", 40], "atm.key_balance": ["Solde", 18],
+    "atm.key_exit": ["Rendre la carte", 18], "atm.key_no": ["Non", 18], "atm.key_statement": ["Mini-relevé", 18],
+    "atm.key_withdraw": ["Retrait", 18], "atm.key_yes": ["Oui", 18], "atm.menu_title": ["Choisissez une opération", 40],
+    "atm.pin_confirm": ["Puis appuyez sur la touche verte", 40], "atm.pin_hide": ["Cachez le clavier avec votre main", 40],
+    "atm.pin_title": ["Saisissez votre code secret", 40], "atm.please_wait": ["Veuillez patienter", 40],
+    "atm.take_card": ["Reprenez votre carte", 40], "atm.welcome": ["Bienvenue", 40],
+    "atm.other_rule": ["Multiples de {step}, {max} au plus", 40], "atm.error_max": ["Montant au-delà de 200 000 FCFA", 40]
+  };
+  const strings = Object.fromEntries(Object.entries(src).map(([k, [text, max_chars]]) => [k, { text, max_chars }]));
+  for (const language of ["hau", "en"]) {
+    const { body } = await handleGatewayTurn(null, { channel: "atm", type: "ui_translation", language, screen: "atm_menu", strings });
+    for (const [k, [text, max]] of Object.entries(src)) {
+      assert.notEqual(body.strings[k], text, `${language} ${k} non traduit`);
+      assert.ok(body.strings[k].length <= max, `${language} ${k} trop long : ${body.strings[k]}`);
+    }
+    assert.match(body.strings["atm.other_rule"], /\{step\}.*\{max\}/u);
+    assert.match(body.strings["atm.error_max"], /200 000/u);
+  }
+});
