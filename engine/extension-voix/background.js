@@ -21,7 +21,7 @@ const settings = () => chrome.storage.local.get(DEFAULTS);
 async function registerVoices() {
   const s = await settings();
   const list = [VOICES.ha, ...(s.fr ? [VOICES.fr] : []), ...(s.en ? [VOICES.en] : [])];
-  chrome.ttsEngine.updateVoices(list.map((v) => ({ ...v, event_types: EVENTS })));
+  chrome.ttsEngine.updateVoices(list.map((v) => ({ voiceName: v.voice_name, lang: v.lang, eventTypes: EVENTS })));
 }
 chrome.runtime.onInstalled.addListener(registerVoices);
 chrome.runtime.onStartup.addListener(registerVoices);
