@@ -25,9 +25,9 @@ function wav(ms, rate = 22050, value = 0) {
 test("Texte prononçable : montants en lettres haoussa, numéros chiffre par chiffre", () => {
   assert.equal(
     speakable("Za ka aika 5 000 FCFA zuwa ga Ibrahim Sali (670 11 22 33). Jimlar: 5 050 FCFA.", "ha"),
-    "Za ka aika dubu biyar sefa zuwa ga Ibrahim Sali (shida bakwai sifiri ɗaya ɗaya biyu biyu uku uku). Jimlar: dubu biyar da hamsin sefa."
+    "za ka aika dubu biyar sefa zuwa ga ibrahim sali (shida bakwai sifiri ɗaya ɗaya biyu biyu uku uku). jimlar: dubu biyar da hamsin sefa."
   );
-  assert.equal(speakable("Danna 1 don: Ee", "ha"), "Danna ɗaya don: Ee");
+  assert.equal(speakable("Danna 1 don: Ee", "ha"), "danna ɗaya don: ee");
   assert.equal(speakable("Total : 5 050 FCFA", "fr"), "Total : 5050 francs CFA");
   assert.match(speakable("Send to 670 11 22 33", "en"), /6 7 0 1 1 2 2 3 3/u);
 });
@@ -65,7 +65,7 @@ test("Voix : enregistrement du linguiste prioritaire pour une phrase fixe, Piper
     assert.equal(calls.length, 1);
     assert.equal(calls[0].voice, "ha_NG-murya-medium");
     assert.equal(calls[0].speaker_id, 5); // voix choisie par le linguiste
-    assert.equal(calls[0].text, "Danna ɗaya don: Duba ma'aunin asusu.");
+    assert.equal(calls[0].text, "danna ɗaya don: duba ma'aunin asusu.");
     assert.equal(parseWav(out).data.length, Math.round(22050 * (0.5 + 0.25 + 0.3)) * 2);
     await tts.speak({ lang: "ha", text: "Danna 1 don: Duba ma'aunin asusu." });
     assert.equal(calls.length, 1); // mis en cache
@@ -86,4 +86,11 @@ test("Voix : Piper éteint → erreur propre, le moteur n'est pas affecté", asy
   const tts = createTts({ url: "http://127.0.0.1:9", timeoutMs: 500 });
   await assert.rejects(() => tts.speak({ lang: "ha", text: "Sannu" }));
   assert.match((await tts.health()).piper, /injoignable/u);
+});
+
+test("haoussa : texte envoyé à Piper en minuscules (pas de majuscules inconnues)", async () => {
+  const { speakable } = await import("../src/tts/speech.js");
+  const out = speakable("Za ka aika 5 000 FCFA zuwa Ibrahim Sali. Ka tabbatar?", "ha");
+  assert.equal(out, out.toLowerCase());
+  assert.match(out, /ibrahim sali/);
 });

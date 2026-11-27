@@ -30,6 +30,9 @@ export function speakable(text, lang) {
     t = t.replace(AMOUNT_RE, (_m, digits) => `${toHausaWords(Number(digits.replace(/\D/gu, "")))} ${currency(lang)}`);
     // 3) Autres nombres (choix « 1 », références…) : en lettres
     t = t.replace(/\d+/gu, (d) => (d.length <= 6 ? toHausaWords(Number(d)) : [...d].map((c) => HA_DIGITS[c]).join(" ")));
+    // 4) Minuscules : la voix Murya lit lettre par lettre et ne connaît pas les majuscules
+    //    (journal Piper : « Missing phoneme from id map: Z / I / K »).
+    t = t.toLocaleLowerCase("ha");
   } else {
     // Les voix française et anglaise lisent les chiffres ; on aide pour la devise et les numéros.
     t = t.replace(PHONE_RE, (m) => m.replace(/\D/gu, "").replace(/(\d)(?=\d)/gu, "$1 "));
