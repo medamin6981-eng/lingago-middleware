@@ -21,6 +21,19 @@ export const TEMPLATES = {
   "opt.airtime": { fr: "Acheter du crédit", ha: "Sayi katin waya", haValidated: false },
   "opt.bill": { fr: "Payer une facture", ha: "Biya bil", haValidated: false },
   "opt.glossary": { fr: "Expliquer un mot", ha: "Bayanin kalmomi", haValidated: false },
+  "opt.menu": { fr: "Menu", ha: "Menu", haValidated: false },
+  "opt.retry": { fr: "Réessayer (autre montant)", ha: "Sake gwadawa (wani adadi)", haValidated: false },
+  "last.failed.insufficient": {
+    fr: "Votre dernière opération n'a pas été faite : solde insuffisant ({balance} disponible, {total} demandé).",
+    ha: "Ma'amalarka ta ƙarshe ba ta yi nasara ba: kuɗin asusu bai isa ba (kana da {balance}, ana buƙatar {total}).",
+    haValidated: false
+  },
+  "last.failed.limit": {
+    fr: "Votre dernière opération n'a pas été faite : le montant dépassait le plafond de {max}.",
+    ha: "Ma'amalarka ta ƙarshe ba ta yi nasara ba: adadin ya wuce iyakar {max}.",
+    haValidated: false
+  },
+  "last.failed": { fr: "Votre dernière opération n'a pas abouti.", ha: "Ma'amalarka ta ƙarshe ba ta yi nasara ba.", haValidated: false },
   "opt.more": { fr: "Suite", ha: "Gaba", haValidated: false },
   "opt.language": { fr: "Harshe/Langue", ha: "Harshe/Langue", haValidated: false },
   "lang.choose": { fr: "Zaɓi harshe / Choisissez la langue :", ha: "Zaɓi harshe / Choisissez la langue :", haValidated: false },
@@ -74,6 +87,22 @@ export const TEMPLATES = {
   "confirm.transfer": {
     fr: "Vous allez envoyer {amount} à {name} ({phone}). Frais : {fees}. Total à débiter : {total}. Confirmez-vous ?",
     ha: "Za ka aika {amount} zuwa ga {name} ({phone}). Kuɗin sabis: {fees}. Jimlar da za a cire: {total}. Ka tabbatar?",
+    haValidated: false
+  },
+  // Rappel compact d'une opération en attente (USSD : tout doit tenir, total compris)
+  "pending.compact.transfer": {
+    fr: "En attente : envoi de {amount} à {name}. Frais {fees}, total {total}. Confirmer ?",
+    ha: "Ana jira: aika {amount} zuwa {name}. Kuɗin sabis {fees}, jimla {total}. Ka tabbatar?",
+    haValidated: false
+  },
+  "pending.compact.airtime": {
+    fr: "En attente : crédit {operator} de {amount} pour le {phone}. Total {total}. Confirmer ?",
+    ha: "Ana jira: katin waya {operator} na {amount} don {phone}. Jimla {total}. Ka tabbatar?",
+    haValidated: false
+  },
+  "pending.compact.bill": {
+    fr: "En attente : {biller}, {amount}. Frais {fees}, total {total}. Confirmer ?",
+    ha: "Ana jira: {biller}, {amount}. Kuɗin sabis {fees}, jimla {total}. Ka tabbatar?",
     haValidated: false
   },
   "pending.reminder": { fr: "Vous avez une opération en attente.", ha: "Kana da ma'amala da ke jira.", haValidated: false },

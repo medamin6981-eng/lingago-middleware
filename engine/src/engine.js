@@ -26,11 +26,14 @@ import { GLOSSARY, GLOSSARY_ORDER, explain } from "./nlg/glossary.js";
 import { formatForChannel } from "./channels/format.js";
 import { BackendError, normalizePhone, displayPhone, operatorFromPhone } from "./backend/common.js";
 import { runTurn, turnContext } from "./context.js";
+import { loadSessions, saveSessionsSoon } from "./persistence.js";
 
 const PIN_RE = /(?:\bpin\b|code\s+secret|mot\s+de\s+passe|lambar\s+sirri|kalmar\s+sirri)/iu;
 const PIN_DIGITS_RE = /(?<!\d)\d{4,6}(?!\d)/u;
 
 const TX_KIND = { TRANSFER: "transfer", BUY_AIRTIME: "airtime", PAY_BILL: "bill" };
+const KIND_INTENT = { transfer: "TRANSFER", airtime: "BUY_AIRTIME", bill: "PAY_BILL" };
+const CONTEXT_TTL_MS = 30 * 60 * 1000; // « contexte récent » : 30 minutes
 
 // Intentions officielles SAFINUM (contrat de la passerelle).
 export const STANDARD_INTENTS = [
@@ -58,9 +61,11 @@ const MENU_ITEMS = [
   ["opt.glossary", { intent: "EXPLAIN_TERM" }]
 ];
 
-export function createEngine({ backend, defaultLang = "ha", team = "Lingago", maxTraces = 500 }) {
+export function createEngine({ backend, defaultLang = "ha", team = "Lingago", maxTraces = 500, persistFile = null }) {
   if (!backend) throw new Error("backend requis");
-  const sessions = new Map();
+  // Mémoire par numéro (langue choisie, opération en attente, dernier échec),
+  // enregistrée sur disque si persistFile est fourni : un redémarrage ne fait rien perdre.
+  const sessions = loadSessions(persistFile);
   const traces = [];
 
   // -------------------------------------------------------------------------
@@ -200,9 +205,11 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
         if (balance !== undefined && total !== undefined) say(turn, "insufficient", { balance: formatAmount(balance), total: formatAmount(total) });
         else say(turn, "error.backend");
         turn.status = "FAILED";
+        rememberFailure(session, "INSUFFICIENT_FUNDS", { balance, total });
         return setIdle(session);
       }
       case "LIMIT_EXCEEDED":
+        rememberFailure(session, "LIMIT_EXCEEDED", { max: backend.limits.max });
         say(turn, "amount.max", { max: formatAmount(backend.limits.max) });
         delete p.amount;
         return clarify(turn, "amount");
@@ -361,6 +368,7 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
         say(turn, "insufficient", { balance: formatAmount(account.balance), total: formatAmount(p.total) });
         turn.status = "FAILED";
         turn.errors.push("INSUFFICIENT_FUNDS");
+        rememberFailure(session, "INSUFFICIENT_FUNDS", { balance: account.balance, total: p.total });
         return setIdle(session);
       }
 
@@ -378,13 +386,121 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
   }
 
   /** Relit l'opération en attente sans rappeler la banque. */
-  function repeatConfirmation(turn) {
+  function repeatConfirmation(turn, { withMenu = false } = {}) {
     const p = turn.session.pending.params;
     say(turn, p.confirm.key, p.confirm.params);
-    offerYesNo(turn);
+    if (withMenu) offer(turn, [["opt.yes", { confirm: true }], ["opt.no", { confirm: false }], ["opt.menu", { menu: true }]]);
+    else offerYesNo(turn);
     turn.status = "PENDING_CONFIRMATION";
     turn.declared = "CLARIFICATION_NEEDED";
     turn.tx = p.tx ? { id: p.tx.id, status: p.tx.status } : null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Continuité multicanale : à chaque ouverture, on reprend là où la personne
+  // s'était arrêtée, quel que soit le canal d'origine.
+  // -------------------------------------------------------------------------
+  function rememberFailure(session, code, details = {}) {
+    const p = session.pending?.params ?? {};
+    session.lastFailure = {
+      code,
+      intent: session.pending?.intent ?? null,
+      amount: p.amount,
+      beneficiary: p.beneficiary ?? null,
+      biller: p.biller ?? null,
+      at: Date.now(),
+      ...details
+    };
+  }
+
+  /** Opération en attente côté BANQUE (créée sur l'USSD, le mobile ou le web). */
+  async function findPendingAtBank(session) {
+    const items = await safe(() => backend.getHistory(session.userId, 10));
+    if (!items) return null;
+    const today = new Date().toISOString().slice(0, 10);
+    return (
+      items.find((tx) => {
+        if (String(tx.status).toLowerCase() !== "pending" || tx.direction !== "out" || !KIND_INTENT[tx.kind]) return false;
+        if (session.dismissedTx?.includes(tx.id)) return false;
+        const at = tx.at ? Date.parse(tx.at) : NaN;
+        return Number.isFinite(at) ? Date.now() - at < CONTEXT_TTL_MS : tx.date === today;
+      }) ?? null
+    );
+  }
+
+  /** Reconstruit la relecture d'une opération trouvée à la banque. */
+  async function adoptPending(turn, tx) {
+    const session = turn.session;
+    const intent = KIND_INTENT[tx.kind];
+    const { fees, total } = await backend.quoteFees({ kind: tx.kind, amount: tx.amount });
+    const p = { amount: tx.amount, fees, total, tx: { id: tx.id, status: tx.status, kind: tx.kind } };
+    const money = { amount: formatAmount(tx.amount), fees: formatAmount(fees), total: formatAmount(total) };
+    if (intent === "TRANSFER") {
+      p.beneficiary = { name: tx.counterparty ?? displayPhone(tx.to), phone: normalizePhone(tx.to ?? "") };
+      p.confirm = { key: "confirm.transfer", params: { ...money, name: p.beneficiary.name, phone: displayPhone(tx.to ?? "") } };
+    } else if (intent === "BUY_AIRTIME") {
+      p.phone = normalizePhone(tx.to ?? session.userId);
+      p.operator = tx.operator ?? operatorFromPhone(p.phone) ?? "";
+      p.confirm = { key: "confirm.airtime", params: { ...money, operator: p.operator, phone: displayPhone(p.phone) } };
+    } else {
+      p.biller = tx.biller ?? tx.counterparty;
+      const label = safeRender(`biller.${p.biller}`, session.lang)?.text ?? p.biller;
+      p.confirm = { key: "confirm.bill", params: { ...money, biller: label } };
+    }
+    session.pending = { intent, params: p };
+    session.state = "AWAITING_CONFIRMATION";
+    session.awaiting = "confirmation";
+  }
+
+  /** Rappel d'une opération en attente : version compacte en USSD (le total ne doit jamais être coupé). */
+  function remindPending(turn) {
+    const p = turn.session.pending.params;
+    if (turn.channel !== "ussd") {
+      say(turn, "pending.reminder");
+      return repeatConfirmation(turn, { withMenu: true });
+    }
+    const kind = p.tx?.kind ?? TX_KIND[turn.session.pending.intent];
+    const keys = Object.keys(p.confirm.params);
+    const params = Object.fromEntries(keys.filter((k) => k !== "phone" || kind === "airtime").map((k) => [k, p.confirm.params[k]]));
+    say(turn, `pending.compact.${kind}`, params);
+    offer(turn, [["opt.yes", { confirm: true }], ["opt.no", { confirm: false }], ["opt.menu", { menu: true }]]);
+    turn.status = "PENDING_CONFIRMATION";
+    turn.declared = "CLARIFICATION_NEEDED";
+    turn.tx = p.tx ? { id: p.tx.id, status: p.tx.status } : null;
+  }
+
+  /** Ouverture d'une session USSD (après le choix de langue s'il a eu lieu). */
+  async function openSession(turn) {
+    const session = turn.session;
+    // 1) Opération en attente connue de nous…
+    if (session.state === "AWAITING_CONFIRMATION" && session.pending?.params?.confirm) return remindPending(turn);
+    // 2) …ou retrouvée à la banque (commencée sur l'appli, ou avant un redémarrage).
+    const tx = await findPendingAtBank(session);
+    if (tx) {
+      await adoptPending(turn, tx);
+      return remindPending(turn);
+    }
+    // 3) Dernière opération bloquée : on explique pourquoi, et on propose de réessayer.
+    const f = session.lastFailure;
+    if (f && Date.now() - f.at < CONTEXT_TTL_MS) {
+      session.lastFailure = null; // expliqué une seule fois
+      setIdle(session);
+      if (f.code === "INSUFFICIENT_FUNDS" && f.balance !== undefined && f.total !== undefined) {
+        say(turn, "last.failed.insufficient", { balance: formatAmount(f.balance), total: formatAmount(f.total) });
+      } else if (f.code === "LIMIT_EXCEEDED") {
+        say(turn, "last.failed.limit", { max: formatAmount(f.max ?? backend.limits.max) });
+      } else {
+        say(turn, "last.failed");
+      }
+      turn.status = "INFO";
+      turn.declared = "CLARIFICATION_NEEDED";
+      const items = [];
+      if (f.intent) items.push(["opt.retry", { retry: f }]);
+      items.push(["opt.menu", { menu: true }]);
+      return offer(turn, items);
+    }
+    setIdle(session);
+    return offerMenu(turn);
   }
 
   async function advance(turn, { isCorrection = false } = {}) {
@@ -585,13 +701,10 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
       // Choix fait dans l'écran de langue : retenu pour ce numéro, puis on enchaîne.
       session.lang = cmd.chooseLang;
       session.langChosen = true;
-      if (session.state === "AWAITING_CONFIRMATION" && session.pending?.params?.confirm) {
-        say(turn, "pending.reminder");
-        repeatConfirmation(turn);
-      } else if (session.pending && session.state !== "IDLE") {
+      if (session.pending && session.state !== "IDLE" && session.state !== "AWAITING_CONFIRMATION") {
         await advance(turn);
       } else {
-        offerMenu(turn);
+        await openSession(turn); // opération en attente, dernier échec ou menu
       }
       turn.declared = "LANGUAGE_SWITCH";
       return;
@@ -612,6 +725,20 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
         return;
       }
       return offerMenu(turn);
+    }
+    if (cmd.menu) {
+      // « Plus tard » : l'opération reste en attente à la banque, on ne la repropose pas tout de suite.
+      const id = session.pending?.params?.tx?.id;
+      if (id) session.dismissedTx = [...(session.dismissedTx ?? []), id].slice(-20);
+      setIdle(session);
+      return offerMenu(turn);
+    }
+    if (cmd.retry) {
+      // Réessayer l'opération bloquée : même bénéficiaire / facturier, nouveau montant demandé.
+      startIntent(session, cmd.retry.intent);
+      if (cmd.retry.beneficiary) session.pending.params.beneficiary = cmd.retry.beneficiary;
+      if (cmd.retry.biller) session.pending.params.biller = cmd.retry.biller;
+      return advance(turn);
     }
     if (cmd.intent) {
       const carried = cmd.keep ? session.pending?.params : null; // montant déjà donné
@@ -809,12 +936,8 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
         session.options = [];
         if (channel === "ussd" && !session.langChosen) {
           offerLanguages(turn); // 1er contact de ce numéro : choix de la langue d'abord
-        } else if (session.state === "AWAITING_CONFIRMATION" && session.pending?.params?.confirm) {
-          say(turn, "pending.reminder");
-          repeatConfirmation(turn);
         } else {
-          setIdle(session);
-          offerMenu(turn);
+          await openSession(turn);
         }
       } else {
         const choice = session.options.find((o) => o.key === text.trim());
@@ -913,11 +1036,17 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
       validation: response.validation
     });
     if (traces.length > maxTraces) traces.length = maxTraces;
+    saveSessionsSoon(persistFile, sessions);
     return response;
   }
 
   return {
     handle,
+    /** Langue choisie explicitement par ce numéro (USSD), pour l'appli mobile/web. */
+    preferredLang: (phone) => {
+      const s = sessions.get(normalizePhone(phone) || phone);
+      return s?.langChosen ? s.lang : null;
+    },
     traces: () => traces,
     session: (id) => sessions.get(normalizePhone(id) || id),
     resetSession: (id) => sessions.delete(normalizePhone(id) || id)

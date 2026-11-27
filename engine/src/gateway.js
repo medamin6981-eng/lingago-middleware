@@ -23,7 +23,11 @@ export async function handleGatewayTurn(engine, payload) {
 
   // Mobile et web : traduction des écrans de l'application (pas de conversation).
   if (payload.type === "ui_translation" || (payload.strings && typeof payload.strings === "object")) {
-    const { body, stats } = handleUiTranslation(payload);
+    // Langue non annoncée : on reprend celle que ce numéro a choisie sur l'USSD.
+    const remembered = payload.language == null ? engine?.preferredLang?.(payload.phone) : null;
+    const effective = remembered ? { ...payload, language: LANG_OUT[remembered] } : payload;
+    const { body, stats } = handleUiTranslation(effective);
+    if (remembered) stats.remembered = remembered;
     return { body, ui: stats };
   }
 

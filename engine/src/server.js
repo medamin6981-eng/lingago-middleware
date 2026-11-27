@@ -36,6 +36,7 @@ const PORT = Number(process.env.PORT ?? 3000);
 const backend = process.env.BACKEND === "safinum" ? createSafinumBackend() : createMockBackend();
 const engine = createEngine({
   backend,
+  persistFile: process.env.SESSIONS_FILE ?? fileURLToPath(new URL("../data/sessions.json", import.meta.url)),
   defaultLang: process.env.DEFAULT_LANG ?? "ha",
   team: process.env.TEAM ?? "Lingago"
 });
@@ -79,7 +80,7 @@ const server = createServer(async (req, res) => {
         const { body, engine: r, ui } = await handleGatewayTurn(engine, payload);
         if (ui) {
           console.log(
-            `[${payload.channel}] écran « ${ui.screen} » → ${body.language} · ${ui.total} textes` +
+            `[${payload.channel}] écran « ${ui.screen} » → ${body.language}${ui.remembered ? " (langue retenue pour ce numéro)" : ""} · ${ui.total} textes` +
               ` (catalogue ${ui.catalogue}, dictionnaire ${ui.dictionnaire}, restés en français ${ui.francais}) · ${ui.ms} ms`
           );
           return send(res, 200, body);

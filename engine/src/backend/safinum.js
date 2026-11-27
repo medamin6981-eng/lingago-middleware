@@ -127,6 +127,10 @@ export function createSafinumBackend({
           direction: out === "debit" ? "out" : out === "credit" ? "in" : out,
           amount: Math.abs(t.amount),
           counterparty: first(raw.counterparty_name, raw.counterparty?.name, out === "out" ? t.to_name ?? t.to : raw.from_name ?? t.from),
+          to: t.to,
+          at: first(raw.created_at, raw.timestamp, raw.updated_at),
+          biller: first(raw.biller, raw.biller_code),
+          operator: raw.operator,
           status: t.status
         };
       });

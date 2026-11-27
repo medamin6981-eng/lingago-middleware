@@ -298,7 +298,7 @@ test("USSD : opération en attente rappelée juste après le choix de langue", a
   let r = await engine.handle({ user_id: phone, session_id: "ussd-1", channel: "ussd", text: "" });
   assert.match(r.reply, /Zaɓi harshe/u); // la personne n'a pas encore choisi en USSD… mais a écrit en haoussa
   r = await engine.handle({ user_id: phone, session_id: "ussd-1", channel: "ussd", text: "1" });
-  assert.match(r.reply, /Kana da ma'amala da ke jira/u);
+  assert.match(r.reply, /^Ana jira: aika 5 000 FCFA zuwa Ibrahim Sali\. Kuɗin sabis 50 FCFA, jimla 5 050 FCFA/u);
   assert.equal(r.status, "PENDING_CONFIRMATION");
 });
 
@@ -314,4 +314,81 @@ test("Historique (écran) : filtres traduits ; glossaire USSD paginé sous 182 s
     assert.ok(septets(r.body.response.text) <= 182);
     assert.doesNotMatch(r.body.response.text, /\.\.\./u); // jamais coupé
   }
+});
+
+// Continuité multicanale (V7) ---------------------------------------------------------------------
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+function ussdTurn(engine, phone, sid, text, language = "hau") {
+  return handleGatewayTurn(engine, gatewayPayload({ trace_id: `c${Math.random()}`, phone, session_id: sid, language, input: { type: "menu", text } }));
+}
+
+test("Continuité : la langue choisie sur l'USSD s'applique à l'appli quand aucune langue n'est annoncée", async () => {
+  const engine = createEngine({ backend: createMockBackend() });
+  await ussdTurn(engine, "237690000001", "a", "");
+  await ussdTurn(engine, "237690000001", "a", "2"); // Français
+  const app = (language) => handleGatewayTurn(engine, { channel: "web", type: "ui_translation", phone: "237690000001", language, screen: "home", strings: { "nav.home": { text: "Accueil" } } });
+  assert.equal((await app(null)).body.language, "fr");
+  assert.equal((await app("hau")).body.strings["nav.home"], "Gida"); // langue annoncée prioritaire
+});
+
+test("Continuité : opération commencée sur l'appli retrouvée en USSD, total jamais coupé, confirmée une seule fois", async () => {
+  const bank = createMockBackend();
+  const engine = createEngine({ backend: bank });
+  await ussdTurn(engine, "237690000001", "a", "");
+  await ussdTurn(engine, "237690000001", "a", "1");
+  const tx = await bank.createTransaction({ from: "237690000001", kind: "transfer", amount: 7000, to: "237670112233" });
+  let { body } = await ussdTurn(engine, "237690000001", "b", "");
+  assert.equal(body.transaction.id, tx.id);
+  assert.match(body.response.text, /jimla 7 150 FCFA/u);
+  assert.ok(septets(body.response.text) <= 182);
+  ({ body } = await ussdTurn(engine, "237690000001", "b", "1"));
+  assert.equal(body.interpretation.intent, "CONFIRM");
+  assert.equal(body.transaction.status, "confirmed");
+  ({ body } = await ussdTurn(engine, "237690000001", "c", ""));
+  assert.match(body.response.text, /^Me kake so ka yi\?/u); // plus rien en attente
+});
+
+test("Continuité : « Menu » met l'opération de côté sans la reproposer aussitôt", async () => {
+  const bank = createMockBackend();
+  const engine = createEngine({ backend: bank });
+  await ussdTurn(engine, "237690000001", "a", "");
+  await ussdTurn(engine, "237690000001", "a", "1");
+  await bank.createTransaction({ from: "237690000001", kind: "transfer", amount: 7000, to: "237670112233" });
+  await ussdTurn(engine, "237690000001", "b", "");
+  let { body } = await ussdTurn(engine, "237690000001", "b", "3");
+  assert.match(body.response.text, /^Me kake so ka yi\?/u);
+  ({ body } = await ussdTurn(engine, "237690000001", "c", ""));
+  assert.match(body.response.text, /^Me kake so ka yi\?/u);
+});
+
+test("Continuité : dernière opération bloquée expliquée au retour, puis « réessayer » garde le bénéficiaire", async () => {
+  const engine = createEngine({ backend: createMockBackend() });
+  await ussdTurn(engine, "237690000002", "a", "");
+  await ussdTurn(engine, "237690000002", "a", "1");
+  await ussdTurn(engine, "237690000002", "a", "aika dubu goma zuwa Ibrahim");
+  let { body } = await ussdTurn(engine, "237690000002", "b", "");
+  assert.match(body.response.text, /kana da 1 500 FCFA, ana bukatar 10 150 FCFA/u);
+  ({ body } = await ussdTurn(engine, "237690000002", "b", "1"));
+  assert.equal(body.interpretation.intent, "CLARIFICATION_NEEDED");
+  ({ body } = await ussdTurn(engine, "237690000002", "b", "500"));
+  assert.equal(body.interpretation.intent, "TRANSFER");
+  assert.equal(body.interpretation.parameters.beneficiary, "Ibrahim Sali");
+  ({ body } = await ussdTurn(engine, "237690000002", "c", ""));
+  assert.doesNotMatch(body.response.text, /ba ta yi nasara ba/u); // expliqué une seule fois
+});
+
+test("Continuité : la mémoire survit à un redémarrage du moteur", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "lingago-")), "sessions.json");
+  const bank = createMockBackend();
+  let engine = createEngine({ backend: bank, persistFile: file });
+  await ussdTurn(engine, "237690000001", "a", "");
+  await ussdTurn(engine, "237690000001", "a", "2"); // Français
+  await ussdTurn(engine, "237690000001", "a", "Envoie 5000 à Ibrahim");
+  await new Promise((r) => setTimeout(r, 450)); // écriture différée
+  engine = createEngine({ backend: bank, persistFile: file }); // redémarrage
+  const { body } = await ussdTurn(engine, "237690000001", "b", "");
+  assert.match(body.response.text, /^En attente : envoi de 5 000 FCFA à Ibrahim Sali/u);
 });

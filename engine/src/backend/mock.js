@@ -75,6 +75,10 @@ export function createMockBackend() {
           direction: t.from === phone ? "out" : "in",
           amount: t.amount,
           counterparty: t.from === phone ? nameOf(t.to) : nameOf(t.from),
+          to: t.to,
+          at: t.at,
+          biller: t.type === "bill" ? t.to : undefined,
+          operator: t.operator,
           status: t.status
         }));
     },
@@ -118,7 +122,8 @@ export function createMockBackend() {
         amount,
         fees: FEE_RULES[kind](amount),
         status: "pending",
-        date: new Date().toISOString().slice(0, 10)
+        date: new Date().toISOString().slice(0, 10),
+        at: new Date().toISOString()
       };
       transactions.push(tx);
       return publicTx(tx);

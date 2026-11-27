@@ -51,6 +51,14 @@ Règles officielles respectées par le moteur :
 | Multicanal : même numéro | La conversation est rattachée au **numéro**, pas au canal : l'opération en attente est retrouvée |
 | Délai par canal (3 s USSD) | Budget partagé entre nos appels bancaires (`deadline`), appels en parallèle |
 
+## Continuité multicanale (V7)
+
+La mémoire est rattachée au **numéro**, et enregistrée dans `engine/data/sessions.json` : elle survit à un redémarrage.
+
+- **Langue** : la langue choisie sur l'USSD s'applique à l'appli mobile et web quand la passerelle n'en annonce pas.
+- **Opération en attente** : à l'ouverture de l'USSD, le moteur la cherche dans notre mémoire **puis à la banque**, ce qui couvre une opération commencée sur l'appli. Il la relit en version compacte (total jamais coupé) et propose `1. Confirmer / 2. Annuler / 3. Menu`. Si elle a déjà été exécutée ailleurs, la banque répond `TX_NOT_PENDING` : pas de double débit.
+- **Dernier échec** (solde insuffisant, plafond) : expliqué une fois au retour, dans les 30 minutes, avec « Réessayer (autre montant) », qui garde le même bénéficiaire.
+
 ## Architecture
 
 ```
