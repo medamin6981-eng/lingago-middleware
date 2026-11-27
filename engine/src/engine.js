@@ -934,8 +934,9 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
       } else if (/^\s*$|^[*#][\d*#]+$/u.test(text)) {
         // Ouverture de session (*123# ou message vide)
         session.options = [];
-        if (channel === "ussd" && !session.langChosen) {
-          offerLanguages(turn); // 1er contact de ce numéro : choix de la langue d'abord
+        if (input.notice) say(turn, input.notice); // ex. serveur vocal : « je n'ai pas bien entendu »
+        if ((channel === "ussd" || channel === "ivr") && !session.langChosen) {
+          offerLanguages(turn); // 1er contact de ce numéro (USSD ou appel) : choix de la langue d'abord
         } else {
           await openSession(turn);
         }

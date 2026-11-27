@@ -2,7 +2,7 @@
 // pour chaque canal servi. À relancer à chaque nouvelle URL de tunnel.
 //
 //   npm run register -- https://xxxx.trycloudflare.com
-//   npm run register -- https://xxxx.trycloudflare.com ussd mobile
+//   npm run register -- https://xxxx.trycloudflare.com ivr        (un seul canal)
 
 import { readFileSync, existsSync } from "node:fs";
 
@@ -17,7 +17,7 @@ if (existsSync(ENV_FILE)) {
 const [publicUrl, ...channelArgs] = process.argv.slice(2);
 const key = process.env.SAFINUM_TEAM_KEY;
 const base = (process.env.SAFINUM_BANK_URL ?? "https://safinum.cm/api/v1").replace(/\/+$/u, "");
-const channels = channelArgs.length ? channelArgs : ["ussd", "mobile", "web"];
+const channels = channelArgs.length ? channelArgs : ["ussd", "mobile", "web", "sms", "atm", "ivr"];
 
 if (!publicUrl || !/^https:\/\//u.test(publicUrl)) {
   console.error("Usage : npm run register -- https://votre-tunnel.example  [ussd mobile web]");

@@ -32,7 +32,9 @@ const { handleGatewayTurn, gatewayLog } = await import("./gateway.js");
 const { CHANNELS } = await import("./channels/format.js");
 const { uiSeen } = await import("./ui/translate.js");
 const { createTts } = await import("./tts/index.js");
-const { isAllowed, maskPhone, SECURITY_HEADERS } = await import("./security.js");
+const { isAllowed, isFromTunnel, maskPhone, SECURITY_HEADERS } = await import("./security.js");
+const { createAsr } = await import("./asr.js");
+const { createClipStore } = await import("./tts/clips.js");
 
 const PORT = Number(process.env.PORT ?? 3000);
 const backend = process.env.BACKEND === "safinum" ? createSafinumBackend() : createMockBackend();
@@ -46,6 +48,8 @@ const engine = createEngine({
 const tts = createTts({
   recordingsDir: process.env.TTS_RECORDINGS_DIR ?? fileURLToPath(new URL("../voix", import.meta.url))
 });
+const asr = createAsr();
+const clips = createClipStore({ tts });
 const PLAYGROUND = fileURLToPath(new URL("../public/playground.html", import.meta.url));
 
 function send(res, status, body, type = "application/json; charset=utf-8") {
@@ -88,7 +92,12 @@ const server = createServer(async (req, res) => {
       if (req.method !== "POST") return send(res, 200, { status: "ok", team: process.env.TEAM ?? "Lingago" });
       const payload = await readJson(req);
       try {
-        const { body, engine: r, ui } = await handleGatewayTurn(engine, payload);
+        const host = req.headers["x-forwarded-host"] ?? req.headers.host;
+        const proto = req.headers["x-forwarded-proto"] ?? (isFromTunnel(req.headers) ? "https" : "http");
+        const { body, engine: r, ui, asr: heard } = await handleGatewayTurn(engine, payload, {
+          asr,
+          ivrAudio: (turn) => clips.offer(turn, { proto, host })
+        });
         if (ui) {
           console.log(
             `[${payload.channel}] écran « ${ui.screen} » → ${body.language}${ui.remembered ? " (langue retenue pour ce numéro)" : ""} · ${ui.total} textes` +
@@ -96,6 +105,7 @@ const server = createServer(async (req, res) => {
           );
           return send(res, 200, body);
         }
+        if (heard) console.log(`[ivr] parole → « ${heard.text || "(rien compris)"} »${heard.error ? ` · ${heard.error}` : ""}${heard.ms ? ` · ${heard.ms} ms` : ""}`);
         console.log(
           `[${payload.channel}] ${maskPhone(payload.phone)} « ${String(payload.input?.text ?? "").slice(0, 60)} » → ${body.interpretation.intent}` +
             ` · ${r.status} · tx ${body.transaction.id ?? "-"}/${body.transaction.status} · ${r.bank_calls.length} appel(s) banque · ${r.duration_ms} ms`
@@ -128,6 +138,16 @@ const server = createServer(async (req, res) => {
 
     // ---- Voix (synthèse vocale) ---------------------------------------------------
     if (url.pathname === "/v1/tts/health") return send(res, 200, await tts.health());
+    if (url.pathname === "/v1/asr/health") return send(res, 200, await asr.health());
+
+    // ---- Serveur vocal : fichiers MP3 de nos réponses (response.audio) ---------------
+    const clip = url.pathname.match(/^\/ivr-audio\/([a-f0-9]{16})\.mp3$/u);
+    if (clip && req.method === "GET") {
+      const mp3 = await clips.get(clip[1]);
+      if (!mp3) return send(res, 404, { error: "Fichier audio indisponible" });
+      res.writeHead(200, { "content-type": "audio/mpeg", "content-length": mp3.length, "access-control-allow-origin": "*", "cache-control": "public, max-age=600", ...{ "x-content-type-options": "nosniff" } });
+      return res.end(mp3);
+    }
     if (url.pathname === "/v1/tts" && (req.method === "POST" || req.method === "GET")) {
       const body = req.method === "POST" ? await readJson(req) : { text: url.searchParams.get("text"), lang: url.searchParams.get("lang") };
       const lang = ["ha", "fr", "en"].includes(body.lang) ? body.lang : "ha";

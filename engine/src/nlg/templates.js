@@ -196,6 +196,7 @@ export const TEMPLATES = {
 
   // --- Habillage propre à certains canaux --------------------------------------
   "ivr.press": { fr: "Tapez {key} pour : {label}.", ha: "Danna {key} don: {label}.", haValidated: false },
+  "ivr.not_heard": { fr: "Je n'ai pas bien entendu. Répétez, ou tapez un chiffre.", ha: "Ban ji sosai ba. Ka sake faɗa, ko ka danna lamba.", haValidated: false },
   "sms.reply": { fr: "Répondez {key} : {label}", ha: "Amsa {key}: {label}", haValidated: false },
 
   // --- Divers ------------------------------------------------------------------

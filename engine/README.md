@@ -165,3 +165,15 @@ Le panneau « Lecture vocale » du bac à sable utilise les voix du navigateur. 
 `extension-voix/` est une extension Chrome qui ajoute la voix **« Lingago Hausa »** (langue `ha`) :
 la page la choisit automatiquement pour le haoussa, à la place de « Google français ».
 Installation : voir `extension-voix/README.md`.
+
+## Canaux v2 : SMS, guichet automatique (GAB), serveur vocal (V10)
+
+| Canal | Ce que fait Lingago |
+|---|---|
+| `sms` | Chaque SMS arrive seul (`session_id: null`) : la mémoire est tenue **par numéro** (opération à confirmer au SMS suivant). Réponse immédiate (200), GSM-7 uniquement, **3 segments au plus** (les phrases d'introduction sautent d'abord, le récapitulatif reste entier). |
+| `atm` | Même contrat que mobile/web (`ui_translation`), écrans `atm_*` : 40 colonnes, touches de 18 caractères, placeholders contrôlés. |
+| `ivr` | Décroché → choix de langue (« Danna 1 don: Hausa… »), puis menus au clavier (DTMF) **ou à la voix** : la parole (WAV base64) est transcrite par Whisper en local (`npm run asr`). Texte ≤ 400 caractères ; en plus, `response.audio` pointe vers **notre** voix (MP3 Piper n°5 + phrases du linguiste) servie sur `/ivr-audio/…`. |
+
+Déclarer les 6 canaux : `npm run register -- https://<adresse-publique>`.
+Notre audio de serveur vocal n'est pas lisible derrière ngrok gratuit (page d'avertissement) : pour l'entendre côté jury, déclarer `ivr` avec une adresse cloudflared (`npm run register -- https://xxx.trycloudflare.com ivr`). Sinon le simulateur lit le texte (aucune pénalité).
+Reconnaissance vocale (une fois) : `~/safinum-voix/.venv/bin/pip install faster-whisper`, puis `npm run asr` (modèle `small`, téléchargé au premier lancement ; `ASR_MODEL=base` plus rapide). État : `http://localhost:3000/v1/asr/health`.

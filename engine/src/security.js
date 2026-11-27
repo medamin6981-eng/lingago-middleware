@@ -7,7 +7,7 @@
 //    (EXPOSE_DEBUG=1 dans .env pour les rouvrir volontairement.)
 // 2. Confidentialité des journaux : les numéros sont masqués dans le terminal.
 
-const PUBLIC_ROUTES = [/^\/middleware(\/|$)/u, /^\/v1\/tts(\/health)?$/u, /^\/v1\/health$/u];
+const PUBLIC_ROUTES = [/^\/middleware(\/|$)/u, /^\/v1\/tts(\/health)?$/u, /^\/v1\/health$/u, /^\/ivr-audio\/[a-f0-9]{16}\.mp3$/u];
 
 /** La requête arrive-t-elle par un tunnel (ngrok, cloudflared) plutôt qu'en local ? */
 export function isFromTunnel(headers = {}) {

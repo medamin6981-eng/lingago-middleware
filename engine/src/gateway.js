@@ -17,7 +17,7 @@ const LANG_OUT = { ha: process.env.LANG_CODE_HA ?? "hau", fr: "fr", en: "en" };
 export const gatewayLog = [];
 
 /** Contrat de la passerelle → appel du moteur → contrat de la passerelle. */
-export async function handleGatewayTurn(engine, payload) {
+export async function handleGatewayTurn(engine, payload, ctx = {}) {
   gatewayLog.unshift({ at: new Date().toISOString(), payload });
   if (gatewayLog.length > 50) gatewayLog.length = 50;
 
@@ -31,14 +31,32 @@ export async function handleGatewayTurn(engine, payload) {
     return { body, ui: stats };
   }
 
+  const started = Date.now();
   const channel = payload.channel ?? "web";
   const input = payload.input ?? {};
-  const text = typeof input.text === "string" ? input.text : typeof input === "string" ? input : "";
-  // Marge de 300 ms sous le délai du canal pour sérialiser et répondre.
-  const timeout = payload.constraints?.timeout_ms ? Math.max(500, payload.constraints.timeout_ms - 300) : undefined;
+  let text = typeof input.text === "string" ? input.text : typeof input === "string" ? input : "";
+  // Serveur vocal, touche du clavier : le chiffre peut arriver sous d'autres noms.
+  for (const k of ["digits", "dtmf", "key"]) if (!text && typeof input[k] === "string") text = input[k];
+  const budget = payload.constraints?.timeout_ms ?? null;
+
+  // Serveur vocal, prise de parole : WAV base64 → texte (Whisper local), sinon on redemande.
+  let notice = null;
+  let asr = null;
+  if (input.type === "audio") {
+    const lang = engine?.preferredLang?.(payload.phone) ?? LANG_IN[payload.language] ?? null;
+    asr = ctx.asr
+      ? await ctx.asr.transcribe({ base64: input.audio?.data, lang, timeoutMs: budget ? budget - 3000 : 5000 })
+      : { text: "", error: "reconnaissance vocale non lancée (npm run asr)" };
+    text = asr.text ?? "";
+    if (!text) notice = "ivr.not_heard";
+  }
+
+  // Marge de 300 ms sous le délai du canal (reconnaissance vocale déduite) pour sérialiser et répondre.
+  const timeout = budget ? Math.max(500, budget - 300 - (Date.now() - started)) : undefined;
 
   const r = await engine.handle({
     text,
+    notice,
     channel,
     user_id: payload.phone ?? payload.session_id,
     session_id: payload.session_id,
@@ -48,15 +66,22 @@ export async function handleGatewayTurn(engine, payload) {
     bank_base_url: payload.bank_api?.base_url
   });
 
-  const isUssd = channel === "ussd";
+  // USSD, SMS et serveur vocal : texte déjà mis en forme pour le canal (longueur, alphabet, choix).
+  const formatted = ["ussd", "sms", "ivr"].includes(channel);
+  const response = {
+    text: formatted ? r.rendered.text : [r.reply, ...r.options.map((o) => `${o.key}. ${o.label}`)].join("\n"),
+    end_session: formatted ? r.rendered.end_session : false,
+    options: ["ussd", "sms"].includes(channel) ? [] : r.options.map((o) => ({ key: o.key, label: o.label }))
+  };
+  // Serveur vocal : notre propre voix (Piper haoussa, voix n°5), en plus du texte obligatoire.
+  if (channel === "ivr") {
+    const audio = await ctx.ivrAudio?.(r);
+    if (audio?.length) response.audio = audio;
+  }
+
   return {
     body: {
-      response: {
-        // USSD : le texte contient déjà le menu numéroté, en GSM-7, ≤ 182 septets.
-        text: isUssd ? r.rendered.text : [r.reply, ...r.options.map((o) => `${o.key}. ${o.label}`)].join("\n"),
-        end_session: isUssd ? r.rendered.end_session : false,
-        options: isUssd ? [] : r.options.map((o) => ({ key: o.key, label: o.label }))
-      },
+      response,
       interpretation: {
         intent: r.declared_intent,
         parameters: r.params,
@@ -64,6 +89,7 @@ export async function handleGatewayTurn(engine, payload) {
       },
       transaction: r.transaction?.id ? { id: r.transaction.id, status: r.transaction.status } : { id: null, status: "none" }
     },
-    engine: r
+    engine: r,
+    asr
   };
 }

@@ -5,7 +5,6 @@
 // → même opération, même sens, quel que soit le canal (exigence n°5).
 
 import { render } from "../nlg/templates.js";
-import { toHausaWords } from "../nlu/numbers.js";
 
 export const CHANNELS = ["web", "mobile", "ussd", "sms", "atm", "ivr"];
 
@@ -72,13 +71,22 @@ function ussd(response) {
   };
 }
 
+// SMS : GSM-7 (sinon UCS-2 et 70 caractères), 160 septets pour 1 SMS, 153 par segment au-delà,
+// 3 segments au plus (au-delà : TOO_MANY_SEGMENTS). Comme en USSD, on retire d'abord les
+// phrases d'introduction pour que le récapitulatif reste entier.
+const SMS_MAX_SEGMENTS = 3;
+export const smsSegments = (text) => (septets(text) <= 160 ? 1 : Math.ceil(septets(text) / 153));
+
 function sms(response) {
-  const lines = [
-    response.reply,
-    ...response.options.map((o) => render("sms.reply", response.lang, { key: o.key, label: o.label }).text)
-  ];
-  const text = toGsm7(lines.join("\n"));
-  return { text, segments: Math.max(1, Math.ceil(text.length / 153)) };
+  const options = response.options.map((o) => toGsm7(render("sms.reply", response.lang, { key: o.key, label: o.label }).text));
+  const optionsBlock = options.join("\n");
+  const max = 153 * SMS_MAX_SEGMENTS;
+  const room = max - (optionsBlock ? septets(optionsBlock) + 1 : 0);
+  const lines = toGsm7(response.reply).split("\n");
+  while (lines.length > 1 && septets(lines.join("\n")) > room) lines.shift();
+  const body = fitSeptets(lines.join("\n"), Math.max(40, room));
+  const text = [body, optionsBlock].filter(Boolean).join("\n");
+  return { text, septets: septets(text), segments: smsSegments(text), end_session: true };
 }
 
 function atm(response) {
@@ -90,14 +98,25 @@ function atm(response) {
   };
 }
 
+// Serveur vocal : texte de 400 caractères au plus, lu par la synthèse dans la langue déclarée.
+// Les choix sont dits (« Danna 1 don: … ») ; l'appelant répond au clavier ou à la voix.
+const IVR_MAX = 400;
+
 function ivr(response) {
-  // Les montants sont lus en toutes lettres en haoussa pour la synthèse vocale.
-  const speak = (text) =>
-    response.lang === "ha"
-      ? text.replace(/(\d{1,3}(?: \d{3})*) FCFA/gu, (_m, digits) => `${toHausaWords(Number(digits.replace(/ /gu, "")))} FCFA`)
-      : text;
   const prompts = response.options.map((o) => render("ivr.press", response.lang, { key: o.key, label: o.label }).text);
-  return { speech: speak([response.reply, ...prompts].join(" ")), dtmf: response.options.map((o) => o.key) };
+  const promptBlock = prompts.join(" ");
+  const room = IVR_MAX - (promptBlock ? promptBlock.length + 1 : 0);
+  const lines = String(response.reply).split("\n");
+  while (lines.length > 1 && lines.join(" ").length > room) lines.shift();
+  let body = lines.join(" ");
+  if (body.length > room) body = `${body.slice(0, Math.max(40, room - 3)).replace(/\s+\S*$/u, "")}...`;
+  let text = [body, promptBlock].filter(Boolean).join(" ").replace(/\s+/gu, " ").trim();
+  if (text.length > IVR_MAX) text = `${text.slice(0, IVR_MAX - 3)}...`;
+  return {
+    text,
+    end_session: response.state === "IDLE" && response.options.length === 0,
+    dtmf: response.options.map((o) => o.key)
+  };
 }
 
 export function formatForChannel(response, channel) {

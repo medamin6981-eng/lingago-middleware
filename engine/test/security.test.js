@@ -7,7 +7,7 @@ const tunnel = { "x-forwarded-for": "41.202.1.1", host: "tipper-elliptic-stardus
 const local = { host: "localhost:3000" };
 
 test("Tunnel public : la passerelle, la voix et la santé restent joignables", () => {
-  for (const p of ["/middleware", "/middleware/e6845832", "/v1/tts", "/v1/tts/health", "/v1/health"]) {
+  for (const p of ["/middleware", "/middleware/e6845832", "/v1/tts", "/v1/tts/health", "/v1/health", "/ivr-audio/0123456789abcdef.mp3"]) {
     assert.equal(isAllowed(p, tunnel, false), true, p);
   }
 });

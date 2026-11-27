@@ -70,6 +70,7 @@ export const TEMPLATES_EN = {
   "security.pin": "Warning: never share your PIN code, not even with the bank. Your message was not saved.",
   "error.backend": "The service is temporarily unavailable. Please try again later. No money was debited.",
   "ivr.press": "Press {key} for: {label}.",
+  "ivr.not_heard": "Sorry, I didn't catch that. Please say it again, or press a key.",
   "sms.reply": "Reply {key}: {label}",
   "amount.alone": "What do you want to do with {amount}?",
   "explain.which": "Which word do you want explained?",
