@@ -616,7 +616,7 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
           return clarify(turn, "term", "NEEDS_INFO");
         }
         const e = explain(p.term, lang);
-        turn.messages.push({ text: e.text, validated: e.validated, key: `glossary.${p.term}` });
+        turn.messages.push({ text: e.text, validated: e.validated, key: `glossary.${p.term}`, fixed: true });
         turn.status = "SUCCESS";
         turn.declared = "TERM_EXPLANATION";
         return setIdle(session);
@@ -1008,6 +1008,14 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
             names: analysis.nameQueries
           }
         : null,
+      // Ce que la voix doit lire : réponse puis choix (« Danna ɗaya don: … »), par morceaux.
+      speech: {
+        lang: session.lang,
+        parts: [
+          ...visible.map((m) => ({ key: m.key, text: m.text, fixed: Boolean(m.fixed) })),
+          ...turn.options.map((o) => ({ key: "ivr.press", text: render("ivr.press", session.lang, { key: o.key, label: o.label }).text, fixed: false }))
+        ]
+      },
       bank_calls: turnContext().bankCalls ?? [],
       errors: turn.errors,
       duration_ms: 0,

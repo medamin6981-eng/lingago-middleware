@@ -59,6 +59,22 @@ La mémoire est rattachée au **numéro**, et enregistrée dans `engine/data/ses
 - **Opération en attente** : à l'ouverture de l'USSD, le moteur la cherche dans notre mémoire **puis à la banque**, ce qui couvre une opération commencée sur l'appli. Il la relit en version compacte (total jamais coupé) et propose `1. Confirmer / 2. Annuler / 3. Menu`. Si elle a déjà été exécutée ailleurs, la banque répond `TX_NOT_PENDING` : pas de double débit.
 - **Dernier échec** (solde insuffisant, plafond) : expliqué une fois au retour, dans les 30 minutes, avec « Réessayer (autre montant) », qui garde le même bénéficiaire.
 
+## Voix (V9) : Piper + enregistrements du linguiste
+
+```bash
+npm run voix          # terminal 4 : serveur vocal Piper (installé dans ~/safinum-voix)
+npm start             # terminal 1 : le moteur appelle Piper sur http://127.0.0.1:5000
+```
+
+- `POST /v1/tts` avec `{ lang, parts }` ou `{ lang, text }` renvoie un **WAV**. Chaque réponse du moteur contient `speech`, prêt à envoyer.
+- Avant la lecture, le moteur prépare le texte : les **montants en lettres** (*5 000 FCFA → dubu biyar sefa*), car la voix haoussa a été entraînée sans chiffres, et les **numéros chiffre par chiffre**.
+- **Voix hybride** : pour une phrase fixe, le moteur utilise `voix/<langue>/<clé>.wav` s'il existe (voix du linguiste), sinon Piper. Les morceaux sont assemblés en un seul audio.
+- Liste des phrases à enregistrer : `npm run voix:script`, puis `voix/script-enregistrement-ha.csv`.
+- Conversion des enregistrements (m4a, mp3…) au bon format : `npm run voix:convertir -- <dossier>` (nécessite `ffmpeg`).
+- Diagnostic : `GET /v1/tts/health`. Si Piper est éteint, le moteur continue de fonctionner, simplement sans voix.
+- Licence de la voix Murya (adab-tech) : **CC-BY-NC-SA 4.0**, usage non commercial. La voix enregistrée par le linguiste vous appartient.
+- Hors contrat SAFINUM : leur passerelle n'accepte que du texte. La voix sert notre page de démo et les futurs partenaires (serveur vocal).
+
 ## Architecture
 
 ```

@@ -231,5 +231,6 @@ export function render(key, lang, params = {}) {
   }
   if (/\{\w+\}/u.test(text)) throw new Error(`Valeur manquante dans ${key} : ${text}`);
   // Seul le haoussa passe par la relecture du linguiste ; français et anglais sont rédigés par l'équipe.
-  return { text, validated: lang !== "ha" || template.haValidated === true, key };
+  // fixed = phrase sans valeur variable : elle peut être remplacée par un enregistrement du linguiste.
+  return { text, validated: lang !== "ha" || template.haValidated === true, key, fixed: !/\{\w+\}/u.test(source) };
 }

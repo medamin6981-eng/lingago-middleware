@@ -1,6 +1,6 @@
 {
   "name": "safinum-moteur-linguistique",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Couche linguistique réutilisable (haoussa / français) pour services financiers multicanaux — SAFINUM Innovate Challenge 2026, équipe Lingago",
   "type": "module",
   "private": true,
@@ -14,7 +14,10 @@
     "test": "node --test",
     "register": "node scripts/register-endpoint.js",
     "probe": "node scripts/probe-safinum.js",
-    "start:mock": "BACKEND=mock node src/server.js"
+    "start:mock": "BACKEND=mock node src/server.js",
+    "voix": "bash scripts/lancer-voix.sh",
+    "voix:script": "node scripts/script-enregistrement.js",
+    "voix:convertir": "bash scripts/convertir-enregistrements.sh"
   },
   "license": "MIT"
 }

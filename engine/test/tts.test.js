@@ -1,0 +1,89 @@
+// Voix : texte prononçable, assemblage WAV, Piper + enregistrements du linguiste.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { speakable } from "../src/tts/speech.js";
+import { createTts, joinWavs, parseWav } from "../src/tts/index.js";
+import { createEngine } from "../src/engine.js";
+import { createMockBackend } from "../src/backend/mock.js";
+
+/** WAV de test : `ms` millisecondes, 16 bits mono. */
+function wav(ms, rate = 22050, value = 0) {
+  const data = Buffer.alloc(Math.round((rate * ms) / 1000) * 2);
+  for (let i = 0; i < data.length; i += 2) data.writeInt16LE(value, i);
+  const h = Buffer.alloc(44);
+  h.write("RIFF", 0, "ascii"); h.writeUInt32LE(36 + data.length, 4); h.write("WAVE", 8, "ascii");
+  h.write("fmt ", 12, "ascii"); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+  h.write("data", 36, "ascii"); h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+
+test("Texte prononçable : montants en lettres haoussa, numéros chiffre par chiffre", () => {
+  assert.equal(
+    speakable("Za ka aika 5 000 FCFA zuwa ga Ibrahim Sali (670 11 22 33). Jimlar: 5 050 FCFA.", "ha"),
+    "Za ka aika dubu biyar sefa zuwa ga Ibrahim Sali (shida bakwai sifiri ɗaya ɗaya biyu biyu uku uku). Jimlar: dubu biyar da hamsin sefa."
+  );
+  assert.equal(speakable("Danna 1 don: Ee", "ha"), "Danna ɗaya don: Ee");
+  assert.equal(speakable("Total : 5 050 FCFA", "fr"), "Total : 5050 francs CFA");
+  assert.match(speakable("Send to 670 11 22 33", "en"), /6 7 0 1 1 2 2 3 3/u);
+});
+
+test("Assemblage WAV : durées additionnées + silence ; formats différents refusés", () => {
+  const out = parseWav(joinWavs([wav(100), wav(200)], 250));
+  assert.equal(out.sampleRate, 22050);
+  assert.equal(out.data.length, Math.round(22050 * 0.55) * 2);
+  assert.throws(() => joinWavs([wav(100, 22050), wav(100, 16000)]), /Formats audio différents/u);
+});
+
+test("Voix : enregistrement du linguiste prioritaire pour une phrase fixe, Piper pour le variable", async () => {
+  const calls = [];
+  const piper = createServer(async (req, res) => {
+    let raw = "";
+    for await (const c of req) raw += c;
+    calls.push(JSON.parse(raw));
+    res.writeHead(200, { "content-type": "audio/wav" });
+    res.end(wav(300));
+  });
+  await new Promise((r) => piper.listen(0, r));
+  const dir = mkdtempSync(join(tmpdir(), "voix-"));
+  mkdirSync(join(dir, "ha"));
+  writeFileSync(join(dir, "ha", "menu.title.wav"), wav(500, 22050, 7));
+  try {
+    const tts = createTts({ url: `http://127.0.0.1:${piper.address().port}`, recordingsDir: dir });
+    const { wav: out, sources } = await tts.speak({
+      lang: "ha",
+      parts: [
+        { key: "menu.title", text: "Me kake so ka yi?", fixed: true },
+        { key: "ivr.press", text: "Danna 1 don: Duba ma'aunin asusu.", fixed: false }
+      ]
+    });
+    assert.deepEqual(sources, ["enregistrement:menu.title", "piper"]);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].voice, "ha_NG-murya-medium");
+    assert.equal(calls[0].speaker_id, 5); // voix choisie par le linguiste
+    assert.equal(calls[0].text, "Danna ɗaya don: Duba ma'aunin asusu.");
+    assert.equal(parseWav(out).data.length, Math.round(22050 * (0.5 + 0.25 + 0.3)) * 2);
+    await tts.speak({ lang: "ha", text: "Danna 1 don: Duba ma'aunin asusu." });
+    assert.equal(calls.length, 1); // mis en cache
+  } finally {
+    piper.close();
+  }
+});
+
+test("Le moteur fournit les morceaux à lire (réponse puis choix)", async () => {
+  const engine = createEngine({ backend: createMockBackend() });
+  const r = await engine.handle({ user_id: "demo#voix", text: "sannu" });
+  assert.equal(r.speech.lang, "ha");
+  assert.deepEqual(r.speech.parts[0], { key: "menu.title", text: "Me kake so ka yi?", fixed: true });
+  assert.match(r.speech.parts[1].text, /^Danna 1 don: /u);
+});
+
+test("Voix : Piper éteint → erreur propre, le moteur n'est pas affecté", async () => {
+  const tts = createTts({ url: "http://127.0.0.1:9", timeoutMs: 500 });
+  await assert.rejects(() => tts.speak({ lang: "ha", text: "Sannu" }));
+  assert.match((await tts.health()).piper, /injoignable/u);
+});

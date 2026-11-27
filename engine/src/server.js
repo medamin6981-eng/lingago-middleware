@@ -31,6 +31,7 @@ const { createSafinumBackend } = await import("./backend/safinum.js");
 const { handleGatewayTurn, gatewayLog } = await import("./gateway.js");
 const { CHANNELS } = await import("./channels/format.js");
 const { uiSeen } = await import("./ui/translate.js");
+const { createTts } = await import("./tts/index.js");
 
 const PORT = Number(process.env.PORT ?? 3000);
 const backend = process.env.BACKEND === "safinum" ? createSafinumBackend() : createMockBackend();
@@ -39,6 +40,10 @@ const engine = createEngine({
   persistFile: process.env.SESSIONS_FILE ?? fileURLToPath(new URL("../data/sessions.json", import.meta.url)),
   defaultLang: process.env.DEFAULT_LANG ?? "ha",
   team: process.env.TEAM ?? "Lingago"
+});
+// Voix : Piper local + enregistrements du linguiste (engine/voix/<langue>/<clé>.wav)
+const tts = createTts({
+  recordingsDir: process.env.TTS_RECORDINGS_DIR ?? fileURLToPath(new URL("../voix", import.meta.url))
 });
 const PLAYGROUND = fileURLToPath(new URL("../public/playground.html", import.meta.url));
 
@@ -113,6 +118,31 @@ const server = createServer(async (req, res) => {
         return send(res, 400, { error: `Canal inconnu. Canaux : ${CHANNELS.join(", ")}` });
       }
       return send(res, 200, await engine.handle({ ...body, user_id: body.user_id ?? body.session_id }));
+    }
+
+    // ---- Voix (synthèse vocale) ---------------------------------------------------
+    if (url.pathname === "/v1/tts/health") return send(res, 200, await tts.health());
+    if (url.pathname === "/v1/tts" && (req.method === "POST" || req.method === "GET")) {
+      const body = req.method === "POST" ? await readJson(req) : { text: url.searchParams.get("text"), lang: url.searchParams.get("lang") };
+      const lang = ["ha", "fr", "en"].includes(body.lang) ? body.lang : "ha";
+      const parts = Array.isArray(body.parts) ? body.parts.slice(0, 20) : null;
+      const total = (parts ?? [{ text: body.text ?? "" }]).reduce((n, p) => n + String(p.text ?? "").length, 0);
+      if (!total) return send(res, 400, { error: "Champ requis : text ou parts" });
+      if (total > 1500) return send(res, 413, { error: "Texte trop long pour la voix (1 500 caractères max)" });
+      try {
+        const { wav, sources } = await tts.speak({ lang, parts, text: body.text });
+        res.writeHead(200, {
+          "content-type": "audio/wav",
+          "content-length": wav.length,
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "x-voice-sources",
+          "x-voice-sources": sources.join(",")
+        });
+        return res.end(wav);
+      } catch (error) {
+        console.error("Voix indisponible :", error.message);
+        return send(res, 503, { error: "Voix indisponible : Piper est-il lancé ? (npm run voix)", detail: error.message });
+      }
     }
 
     if (req.method === "GET" && url.pathname === "/v1/traces") {

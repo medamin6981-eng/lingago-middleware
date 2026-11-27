@@ -45,11 +45,12 @@
   <span class="sub">Un seul moteur, un seul compte (demo), six canaux</span>
   <div class="bar">
     <label>Langue de départ
-      <select id="lang"><option value="ha">Haoussa</option><option value="fr">Français</option></select>
+      <select id="lang"><option value="ha">Haoussa</option><option value="fr">Français</option><option value="en">English</option></select>
     </label>
     <label>Compte
       <select id="user"><option value="demo">demo (125 000 FCFA)</option><option value="pauvre">pauvre (1 500 FCFA)</option></select>
     </label>
+    <label><input type="checkbox" id="autovoice"> Lecture vocale automatique</label>
     <button class="ghost" id="reset" type="button">Nouvelles sessions</button>
   </div>
 </header>
@@ -117,10 +118,32 @@ function renderReply(channel, r) {
   else if (channel === "atm") body = `<div class="screen atm">${esc(r.rendered.screen)}${r.rendered.buttons.map((b) => `\n[${b.key}] ${esc(b.label)}`).join("")}</div>`;
   else if (channel === "ivr") body = `🔊 ${esc(r.rendered.speech)}`;
   else body = esc(r.reply);
-  bubble(channel, body + (channel === "ussd" || channel === "sms" ? "" : opts) + meta, "bot");
+  const voiceBtn = `<button type="button" class="ghost speak" title="Saurara / Écouter" style="padding:2px 8px;margin-top:6px">🔊 Saurara</button>`;
+  bubble(channel, body + (channel === "ussd" || channel === "sms" ? "" : opts) + meta + voiceBtn, "bot");
+  const last = [...document.querySelectorAll(`[data-channel="${channel}"] .speak`)].pop();
+  last.onclick = () => speak(r.speech, last);
+  if ($("#autovoice").checked && channel === "web") speak(r.speech, last);
   document.querySelectorAll(`[data-channel="${channel}"] .opts button`).forEach((b) => {
     b.onclick = () => send(channel, b.dataset.key);
   });
+}
+
+// Voix : POST /v1/tts → WAV (Piper + enregistrements du linguiste)
+async function speak(speech, button) {
+  const label = button.textContent;
+  button.textContent = "⏳";
+  try {
+    const res = await fetch("/v1/tts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(speech) });
+    if (!res.ok) throw new Error((await res.json()).error);
+    const audio = new Audio(URL.createObjectURL(await res.blob()));
+    button.title = `Sources : ${res.headers.get("x-voice-sources")}`;
+    await audio.play();
+  } catch (err) {
+    button.title = err.message;
+    button.textContent = "🔇 voix indisponible";
+    return;
+  }
+  button.textContent = label;
 }
 
 async function send(channel, text) {
