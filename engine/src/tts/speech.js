@@ -11,7 +11,7 @@ import { toHausaWords } from "../nlu/numbers.js";
 
 const HA_DIGITS = ["sifiri", "ɗaya", "biyu", "uku", "huɗu", "biyar", "shida", "bakwai", "takwas", "tara"];
 const PHONE_RE = /(?<!\d)(?:\+?237[\s.-]?)?[26]\d{2}(?:[\s.-]?\d{2}){3}(?!\d)|(?<!\d)\d{9,12}(?!\d)/gu;
-const AMOUNT_RE = /(\d{1,3}(?:[   ]\d{3})*)\s*(?:FCFA|XAF|F CFA)/gu;
+const AMOUNT_RE = /(?<!\d)(\d+(?:[ \u00a0\u202f]\d{3})*)\s*(?:FCFA|XAF|F CFA)/gu;
 
 const currency = (lang) =>
   ({ ha: process.env.TTS_CURRENCY_HA ?? "sefa", fr: "francs CFA", en: "CFA francs" })[lang] ?? "FCFA";
@@ -20,7 +20,7 @@ export function speakable(text, lang) {
   let t = String(text ?? "")
     .replace(/[«»"“”]/gu, "")
     .replace(/[·|]/gu, ",")
-    .replace(/(\d)\/(\d)/gu, "$1 $2") // dates 26/11
+    .replace(/(\d)[/:](\d)/gu, "$1 $2") // dates 26/11, heures 13:12
     .replace(/\s*\n\s*/gu, ". ");
 
   if (lang === "ha") {

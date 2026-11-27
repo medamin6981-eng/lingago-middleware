@@ -147,3 +147,10 @@ Autres routes : `GET /v1/traces`, `DELETE /v1/sessions/:id`, `GET /v1/capabiliti
 - [ ] Observer le format réel des messages **mobile** et **web** (`mode: ui_translation`) dans `GET /v1/gateway-log`.
 - [ ] Relecture linguistique : `corpus-linguiste.csv`, puis `haValidated: true`.
 - [ ] SMS, GAB et serveur vocal : documentés par SAFINUM mais « pas encore servis » (v2).
+
+## Voix dans le bac à sable (V9.2)
+
+Le panneau « Lecture vocale » du bac à sable utilise les voix du navigateur. Le dossier
+`extension-voix/` est une extension Chrome qui ajoute la voix **« Lingago Hausa »** (langue `ha`) :
+la page la choisit automatiquement pour le haoussa, à la place de « Google français ».
+Installation : voir `extension-voix/README.md`.

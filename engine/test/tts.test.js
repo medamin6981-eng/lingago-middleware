@@ -94,3 +94,9 @@ test("haoussa : texte envoyé à Piper en minuscules (pas de majuscules inconnue
   assert.equal(out, out.toLowerCase());
   assert.match(out, /ibrahim sali/);
 });
+
+test("haoussa : montants collés (8150 FCFA) et heures (13:12) bien lus", async () => {
+  const { speakable } = await import("../src/tts/speech.js");
+  assert.equal(speakable("-8150 FCFA", "ha"), "-dubu takwas da ɗari da hamsin sefa");
+  assert.doesNotMatch(speakable("26/11 13:12", "ha"), /:/u);
+});

@@ -52,7 +52,7 @@ function send(res, status, body, type = "application/json; charset=utf-8") {
     "content-type": type,
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-    "access-control-allow-headers": "content-type, authorization, x-trace-id",
+    "access-control-allow-headers": "content-type, authorization, x-trace-id, ngrok-skip-browser-warning",
     // Évite la page d'avertissement de ngrok gratuit
     "ngrok-skip-browser-warning": "1"
   });

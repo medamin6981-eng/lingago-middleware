@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Lingago — Voix haoussa</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 560px; margin: 32px auto; color: #1e1b4b; }
+  h1 { font-size: 20px; } label { display: block; margin: 12px 0; }
+  input[type=url] { width: 100%; padding: 6px; font: inherit; }
+  button { padding: 8px 14px; font: inherit; margin-right: 8px; cursor: pointer; }
+  #etat { margin-top: 14px; padding: 10px; border-radius: 6px; background: #eef2ff; white-space: pre-wrap; }
+</style>
+<h1>🔊 Lingago — Voix haoussa</h1>
+<p>Cette extension ajoute au navigateur la voix <b>Lingago Hausa</b> (langue <code>ha</code>). Les pages qui lisent du haoussa la choisissent automatiquement.</p>
+<label>Adresse du moteur Lingago
+  <input type="url" id="engineUrl" placeholder="http://localhost:3000">
+</label>
+<label><input type="checkbox" id="fr"> Ajouter aussi la voix « Lingago Français » (Piper)</label>
+<label><input type="checkbox" id="en"> Ajouter aussi la voix « Lingago English » (Piper)</label>
+<button id="save">Enregistrer</button>
+<button id="test">Tester la voix haoussa</button>
+<div id="etat">…</div>
+<script src="options.js"></script>
+</html>
