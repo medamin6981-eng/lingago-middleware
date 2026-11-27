@@ -1,0 +1,307 @@
+openapi: 3.0.3
+info:
+  title: Lingago — middleware linguistique (SAFINUM Innovate Challenge 2026)
+  version: 0.10.2
+  description: |
+    Couche linguistique multicanale (haoussa, français, anglais) placée entre la passerelle
+    SAFINUM et l'API bancaire simulée. Une seule route reçoit tous les canaux : POST /middleware.
+
+    - Conversation (ussd, sms, ivr) : la passerelle envoie un tour d'utilisateur, Lingago répond
+      avec le texte à afficher ou à lire, l'intention reconnue et l'état de la transaction.
+    - Traduction d'écrans (mobile, web, atm) : la passerelle envoie les textes d'un écran,
+      Lingago les renvoie traduits (placeholders, nombres et longueurs maximales préservés).
+
+    Côté banque, chaque appel porte `X-Team-Key` et le `X-Trace-Id` du tour reçu.
+    Par l'adresse publique (tunnel), seules les routes marquées « publique » répondent ;
+    les autres sont réservées à la machine de l'équipe (403 sinon).
+servers:
+  - url: https://tipper-elliptic-stardust.ngrok-free.dev
+    description: Adresse publique déclarée auprès du bac à sable (tunnel ngrok)
+  - url: http://localhost:3000
+    description: Machine de l'équipe
+tags:
+  - name: Passerelle
+  - name: Voix
+  - name: Exploitation
+paths:
+  /middleware:
+    post:
+      tags: [Passerelle]
+      summary: Un tour de conversation ou un écran à traduire (publique)
+      description: |
+        Délais imposés par canal (réponse comprise) : USSD 3 s, vocal 8 s, mobile/web/GAB/SMS 10 s.
+        Lingago garde 300 ms de marge et renvoie toujours une réponse conforme, même en cas d'erreur interne.
+        Règle d'évaluation : une transaction n'est jamais confirmée dans la même trace que sa création.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/TurnRequest'
+                - $ref: '#/components/schemas/UiTranslationRequest'
+            examples:
+              ussd_transfert:
+                summary: USSD, haoussa, transfert
+                value:
+                  trace_id: 7df919ce-d944-47e2-874b-a2f315e4e568
+                  team_id: lingago
+                  channel: ussd
+                  session_id: s-01
+                  phone: "237690000001"
+                  language: hau
+                  input: { type: menu, text: "Aika dubu biyar zuwa Ibrahim", ussd_text: "Aika dubu biyar zuwa Ibrahim" }
+                  constraints: { max_chars: 182, charset: gsm7, mode: menu, timeout_ms: 3000 }
+                  bank_api: { base_url: "https://safinum.cm/api/v1" }
+              sms_sans_session:
+                summary: SMS (session_id null, contexte gardé par numéro)
+                value:
+                  trace_id: 3a1c0f2e-0000-4000-8000-000000000001
+                  team_id: lingago
+                  channel: sms
+                  session_id: null
+                  phone: "237690000001"
+                  language: null
+                  input: { type: text, text: "Nawa ne a asusuna?" }
+                  constraints: { max_chars: 160, charset: gsm7_ucs2, mode: async, timeout_ms: 10000 }
+                  bank_api: { base_url: "https://safinum.cm/api/v1" }
+              vocal_parole:
+                summary: Serveur vocal, prise de parole (WAV base64)
+                value:
+                  trace_id: 3a1c0f2e-0000-4000-8000-000000000002
+                  team_id: lingago
+                  channel: ivr
+                  session_id: call-01
+                  phone: "237690000001"
+                  language: hau
+                  input:
+                    type: audio
+                    text: null
+                    audio: { format: wav, encoding: base64, sample_rate: 8000, channels: 1, bits_per_sample: 16, duration_ms: 2400, data: "UklGRi..." }
+                  constraints: { max_chars: 400, charset: utf8, mode: voice, timeout_ms: 8000 }
+                  bank_api: { base_url: "https://safinum.cm/api/v1" }
+              ecran_gab:
+                summary: Écran du guichet automatique à traduire
+                value:
+                  type: ui_translation
+                  channel: atm
+                  phone: "237690000001"
+                  language: hau
+                  screen: atm_confirm
+                  strings:
+                    atm.confirm_title: { text: "Confirmez le retrait", context: "GAB : titre", max_chars: 40 }
+                    atm.confirm_total: { text: "Total : {total}", context: "GAB : ligne", max_chars: 40 }
+                    atm.key_confirm: { text: "Valider", context: "GAB : touche latérale", max_chars: 18 }
+      responses:
+        '200':
+          description: Réponse du tour (conversation) ou traductions (écran)
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/TurnResponse'
+                  - $ref: '#/components/schemas/UiTranslationResponse'
+              examples:
+                ussd_recapitulatif:
+                  summary: Récapitulatif, opération créée en attente (rien n'est débité)
+                  value:
+                    response:
+                      text: "Za ka aika 5 000 FCFA zuwa ga Ibrahim Sali (670 11 22 33). Kudin sabis: 50 FCFA. Jimlar da za a cire: 5 050 FCFA. Ka tabbatar?\n1. Ee, na tabbatar\n2. A'a, soke"
+                      end_session: false
+                      options: []
+                    interpretation:
+                      intent: TRANSFER
+                      parameters: { amount: 5000, beneficiary: Ibrahim Sali, beneficiary_phone: "237670112233", fees: 50, total: 5050, currency: XAF }
+                      language: hau
+                    transaction: { id: TRX-1001, status: pending }
+                vocal_avec_notre_voix:
+                  summary: Serveur vocal avec notre propre enregistrement
+                  value:
+                    response:
+                      text: "Kuɗin da ke cikin asusunka: 125 000 FCFA."
+                      end_session: false
+                      options: [{ key: "1", label: "Duba ma'aunin asusu" }]
+                      audio: [{ url: "https://exemple.trycloudflare.com/ivr-audio/0123456789abcdef.mp3" }]
+                    interpretation: { intent: BALANCE_INQUIRY, parameters: { balance: 125000, currency: XAF }, language: hau }
+                    transaction: { id: null, status: none }
+                ecran_gab:
+                  value:
+                    language: hau
+                    strings:
+                      atm.confirm_title: "Tabbatar da cire kuɗi"
+                      atm.confirm_total: "Jimla: {total}"
+                      atm.key_confirm: "Tabbatar"
+  /v1/tts:
+    post:
+      tags: [Voix]
+      summary: Synthèse vocale d'une réponse (publique)
+      description: |
+        Texte rendu prononçable (montants en lettres, numéros chiffre par chiffre), puis lu par Piper
+        (haoussa : voix n°5) ou par les enregistrements du linguiste pour les phrases fixes.
+        Utilisé par l'extension navigateur « Lingago Hausa ». 1 500 caractères au plus.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                lang: { type: string, enum: [ha, fr, en] }
+                text: { type: string, maxLength: 1500 }
+                parts:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    properties:
+                      key: { type: string }
+                      text: { type: string }
+                      fixed: { type: boolean }
+      responses:
+        '200': { description: Audio WAV, content: { audio/wav: { schema: { type: string, format: binary } } } }
+        '503': { description: Serveur de voix (Piper) arrêté — le reste du service continue }
+  /v1/tts/health:
+    get:
+      tags: [Voix]
+      summary: État de la voix (publique)
+      responses:
+        '200': { description: "Ex. {\"piper\":\"ok\"}" }
+  /ivr-audio/{id}.mp3:
+    get:
+      tags: [Voix]
+      summary: Enregistrement MP3 d'un tour du serveur vocal (publique)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: '^[a-f0-9]{16}$' } }
+      responses:
+        '200': { description: MP3, content: { audio/mpeg: { schema: { type: string, format: binary } } } }
+        '404': { description: Fichier expiré ou inconnu (le simulateur lit alors le texte) }
+  /v1/health:
+    get:
+      tags: [Exploitation]
+      summary: État du moteur (publique)
+      responses:
+        '200': { description: OK }
+  /v1/traces:
+    get:
+      tags: [Exploitation]
+      summary: Journal des derniers tours (local uniquement — 403 par le tunnel)
+      responses:
+        '200': { description: Intention, paramètres, appels bancaires, durée, transaction de chaque tour }
+        '403': { description: Appel reçu par le tunnel public }
+  /v1/ui-strings:
+    get:
+      tags: [Exploitation]
+      summary: Textes d'écrans reçus et leur traduction (local uniquement)
+      responses:
+        '200': { description: Clé, écran, source, traduction, origine }
+        '403': { description: Appel reçu par le tunnel public }
+components:
+  schemas:
+    Language:
+      type: string
+      nullable: true
+      description: Code ISO 639-3 annoncé par la passerelle (hau, fr, en…) ; null = détection par Lingago
+      example: hau
+    Channel:
+      type: string
+      enum: [ussd, mobile, web, sms, atm, ivr]
+    TurnRequest:
+      type: object
+      required: [trace_id, channel, phone, input]
+      properties:
+        trace_id: { type: string, description: "Relayé en X-Trace-Id sur chaque appel bancaire du tour" }
+        team_id: { type: string }
+        channel: { $ref: '#/components/schemas/Channel' }
+        session_id: { type: string, nullable: true, description: "null pour le SMS : le contexte est gardé par numéro" }
+        phone: { type: string }
+        language: { $ref: '#/components/schemas/Language' }
+        input:
+          type: object
+          properties:
+            type: { type: string, enum: [menu, text, dtmf, audio] }
+            text: { type: string, nullable: true }
+            ussd_text: { type: string }
+            audio:
+              type: object
+              description: "Vocal : WAV PCM 16 bits mono, 8 ou 16 kHz, 30 s au plus, transcrit par Whisper en local"
+              properties:
+                format: { type: string, example: wav }
+                encoding: { type: string, example: base64 }
+                sample_rate: { type: integer, enum: [8000, 16000] }
+                data: { type: string }
+        constraints:
+          type: object
+          properties:
+            max_chars: { type: integer, nullable: true }
+            charset: { type: string, enum: [gsm7, gsm7_ucs2, utf8] }
+            mode: { type: string }
+            timeout_ms: { type: integer }
+        bank_api:
+          type: object
+          properties:
+            base_url: { type: string, format: uri }
+    TurnResponse:
+      type: object
+      required: [response, interpretation, transaction]
+      properties:
+        response:
+          type: object
+          required: [text, end_session]
+          properties:
+            text: { type: string, description: "USSD ≤ 182 septets GSM-7 ; SMS ≤ 3 segments GSM-7 ; vocal ≤ 400 caractères" }
+            end_session: { type: boolean }
+            options:
+              type: array
+              items:
+                type: object
+                properties:
+                  key: { type: string }
+                  label: { type: string }
+            audio:
+              type: array
+              description: "Vocal uniquement, facultatif : nos fichiers MP3 (le texte reste obligatoire)"
+              maxItems: 20
+              items:
+                type: object
+                properties:
+                  url: { type: string, format: uri }
+                  say: { type: string }
+        interpretation:
+          type: object
+          properties:
+            intent:
+              type: string
+              enum: [BALANCE_INQUIRY, TRANSFER, FEE_INQUIRY, TRANSACTION_HISTORY, AIRTIME_PURCHASE, BILL_PAYMENT, CONFIRM, CANCEL, CORRECTION, CLARIFICATION_NEEDED, TERM_EXPLANATION, LANGUAGE_SWITCH, UNKNOWN]
+            parameters: { type: object, additionalProperties: true }
+            language: { type: string, example: hau }
+        transaction:
+          type: object
+          properties:
+            id: { type: string, nullable: true }
+            status: { type: string, enum: [none, pending, confirmed, cancelled, failed] }
+    UiTranslationRequest:
+      type: object
+      required: [type, strings]
+      properties:
+        type: { type: string, enum: [ui_translation] }
+        channel: { type: string, enum: [mobile, web, atm] }
+        phone: { type: string }
+        language: { $ref: '#/components/schemas/Language' }
+        screen: { type: string, example: home }
+        strings:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              text: { type: string, description: "Source française, peut contenir des {placeholders}" }
+              context: { type: string }
+              max_chars: { type: integer, nullable: true }
+    UiTranslationResponse:
+      type: object
+      required: [language, strings]
+      properties:
+        language: { type: string, example: hau }
+        strings:
+          type: object
+          description: "Toutes les clés reçues ; placeholders, nombres et max_chars préservés"
+          additionalProperties: { type: string }
