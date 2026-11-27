@@ -9,7 +9,7 @@
   "options_page": "options.html",
   "tts_engine": {
     "voices": [
-      { "voice_name": "Lingago Hausa", "lang": "ha", "event_types": ["start", "end", "error", "interrupted", "cancelled"] }
+      { "voice_name": "Lingago Hausa", "lang": "ha", "event_types": ["start", "end", "error"] }
     ]
   }
 }

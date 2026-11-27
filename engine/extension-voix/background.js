@@ -9,7 +9,7 @@
 // numéros chiffre par chiffre, minuscules) et le fait lire par Piper, voix n°5.
 
 const DEFAULTS = { engineUrl: "http://localhost:3000", fr: false, en: false };
-const EVENTS = ["start", "end", "error", "interrupted", "cancelled"];
+const EVENTS = ["start", "end", "error"];
 const VOICES = {
   ha: { voice_name: "Lingago Hausa", lang: "ha" },
   fr: { voice_name: "Lingago Français", lang: "fr-FR" },
