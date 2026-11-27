@@ -31,11 +31,45 @@ const FR_UNITS = {
 const FR_TENS = { vingt: 20, vingts: 20, trente: 30, quarante: 40, cinquante: 50, soixante: 60, septante: 70, octante: 80, nonante: 90 };
 const FR_SCALE = new Set(["cent", "cents", "mille", "million", "millions"]);
 
+// --- Lexique numérique anglais ---
+const EN_UNITS = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19
+};
+const EN_TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const EN_SCALE = new Set(["hundred", "thousand", "million", "millions"]);
+
 const CURRENCY_WORDS = new Set(["fcfa", "cfa", "f", "francs", "franc", "xaf", "sefa", "frs", "fr"]);
 
 const isHaNumberWord = (w) =>
   w in HA_UNITS || w in HA_TENS || HA_HUNDRED.has(w) || HA_THOUSAND.has(w) || HA_MILLION.has(w) || w === "metan";
 const isFrNumberWord = (w) => w in FR_UNITS || w in FR_TENS || FR_SCALE.has(w);
+const isEnNumberWord = (w) => w in EN_UNITS || w in EN_TENS || EN_SCALE.has(w);
+
+/** Vrai pour un mot-nombre ou une devise, quelle que soit la langue (jamais un nom de personne). */
+export const isNumberOrCurrencyWord = (w) =>
+  isHaNumberWord(w) || isFrNumberWord(w) || isEnNumberWord(w) || CURRENCY_WORDS.has(w) || ["da", "sha", "and", "et"].includes(w);
+
+// « five thousand two hundred and fifty »
+function parseEnglishTokens(tokens) {
+  let total = 0;
+  let current = 0;
+  let got = false;
+  let i = 0;
+  for (; i < tokens.length; i += 1) {
+    const w = tokens[i];
+    if (w === "and" && got && i + 1 < tokens.length && isEnNumberWord(tokens[i + 1])) continue;
+    if (w === "a" && !got && EN_SCALE.has(tokens[i + 1])) { current = 1; got = true; continue; } // « a thousand »
+    if (w in EN_UNITS) current += EN_UNITS[w];
+    else if (w in EN_TENS) current += EN_TENS[w];
+    else if (w === "hundred") current = (current || 1) * 100;
+    else if (w === "thousand") { total += (current || 1) * 1000; current = 0; }
+    else if (w === "million" || w === "millions") { total += (current || 1) * 1e6; current = 0; }
+    else break;
+    got = true;
+  }
+  return got ? { value: total + current, consumed: i } : null;
+}
 
 // ---------------------------------------------------------------------------
 // Analyse haoussa (descente récursive, grandeurs strictement décroissantes)
@@ -204,6 +238,10 @@ export function extractAmounts(text) {
     if (!parsed && isFrNumberWord(w)) {
       parsed = parseFrenchTokens(tokens.slice(i));
       source = "fr";
+    }
+    if (!parsed && (isEnNumberWord(w) || (w === "a" && EN_SCALE.has(tokens[i + 1])))) {
+      parsed = parseEnglishTokens(tokens.slice(i));
+      source = "en";
     }
     if (!parsed || parsed.consumed === 0) {
       i += 1;

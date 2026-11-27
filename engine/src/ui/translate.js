@@ -14,6 +14,9 @@
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
 import { UI_HA } from "./catalog.js";
+import { UI_EN } from "./catalog.en.js";
+
+const CATALOGS = { ha: UI_HA, en: UI_EN };
 
 // Dictionnaire validé de la présélection (extension), en filet de sécurité.
 const DICT_FILE = new URL("../../../dictionary.js", import.meta.url);
@@ -72,20 +75,20 @@ export const uiSeen = new Map();
 function translateOne(key, entry, lang) {
   const source = typeof entry === "string" ? entry : entry?.text ?? "";
   const max = typeof entry === "object" ? entry?.max_chars ?? null : null;
-  if (lang !== "ha") return { text: source, origin: "source" };
+  if (!CATALOGS[lang]) return { text: source, origin: "source" }; // français : le texte source tel quel
 
   const cacheKey = `${lang}|${key}|${source}|${max}`;
   if (cache.has(cacheKey)) return cache.get(cacheKey);
 
   let result = null;
-  const item = UI_HA[key];
+  const item = CATALOGS[lang][key];
   if (item) {
     const forms = typeof item === "string" ? [item] : [item.ha, item.short].filter(Boolean);
     const fitted = forms.map((f) => reconcile(f, source)).filter(Boolean);
     const pick = max ? fitted.find((f) => [...f].length <= max) ?? fitted.at(-1) : fitted[0];
     if (pick) result = { text: capitalizeLike(pick, source), origin: "catalogue" };
   }
-  if (!result && PHRASES.norm) {
+  if (!result && lang === "ha" && PHRASES.norm) {
     const ha = PHRASES.get(PHRASES.norm(source));
     const fitted = ha ? reconcile(ha, source) : null;
     if (fitted) result = { text: fitted, origin: "dictionnaire" };
@@ -97,8 +100,8 @@ function translateOne(key, entry, lang) {
   return result;
 }
 
-const LANG_IN = { hau: "ha", ha: "ha", fr: "fr" };
-const LANG_OUT = { ha: process.env.LANG_CODE_HA ?? "hau", fr: "fr" };
+const LANG_IN = { hau: "ha", ha: "ha", fr: "fr", en: "en", eng: "en" };
+const LANG_OUT = { ha: process.env.LANG_CODE_HA ?? "hau", fr: "fr", en: "en" };
 
 /** Contrat ui_translation de la passerelle SAFINUM. */
 export function handleUiTranslation(payload) {

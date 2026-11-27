@@ -10,8 +10,8 @@
 
 import { handleUiTranslation } from "./ui/translate.js";
 
-const LANG_IN = { fr: "fr", hau: "ha", ha: "ha" }; // codes ISO 639-3 du bac à sable → codes internes
-const LANG_OUT = { ha: process.env.LANG_CODE_HA ?? "hau", fr: "fr" };
+const LANG_IN = { fr: "fr", hau: "ha", ha: "ha", en: "en", eng: "en" }; // codes du bac à sable → codes internes
+const LANG_OUT = { ha: process.env.LANG_CODE_HA ?? "hau", fr: "fr", en: "en" };
 
 // Garde les derniers messages reçus, pour découvrir les formats non documentés.
 export const gatewayLog = [];

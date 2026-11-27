@@ -5,14 +5,14 @@
 // extraits du texte lui-même : ils ne peuvent pas être « inventés ».
 
 import { normalize, squash } from "./normalize.js";
-import { extractAmounts } from "./numbers.js";
+import { extractAmounts, isNumberOrCurrencyWord } from "./numbers.js";
 import {
   INTENT_KEYWORDS, BILLERS, METHODS, OPERATORS, EXPLAIN_MARKERS, YES_WORDS, NO_WORDS,
   CORRECTION_MARKERS, LANGUAGE_SWITCH, LANGUAGE_MARKERS
 } from "./lexicon.js";
 import { GLOSSARY } from "../nlg/glossary.js";
 
-export const LANGS = ["ha", "fr"];
+export const LANGS = ["ha", "fr", "en"];
 
 
 // Priorité en cas d'égalité de score.
@@ -23,10 +23,11 @@ const PHONE_RE = /(?<!\d)(?:\+?237[\s.-]?)?([62](?:[\s.-]?\d){8})(?!\d)/gu;
 
 // Mots qui introduisent un bénéficiaire.
 const BENEFICIARY_MARKERS_RE =
-  /(?:^|\s)(?:zuwa\s+ga|zuwa|ga|wa|à|a|pour|vers|au\s+nom\s+de|chez)\s+((?:[\p{L}'’-]+\s*){1,3})/giu;
+  /(?:^|\s)(?:zuwa\s+ga|zuwa|ga|wa|à|a|pour|vers|au\s+nom\s+de|chez|to|for)\s+((?:[\p{L}'’-]+\s*){1,3})/giu;
 const NAME_STOPWORDS = new Set([
   ...["ga", "da", "na", "ta", "a", "ka", "kudi", "kudin", "asusu", "asusun", "lambar", "waya", "ni", "shi", "ita"],
   ...["mon", "ma", "mes", "son", "sa", "le", "la", "les", "un", "une", "de", "du", "des", "moi", "lui", "elle", "compte", "numero", "partir"],
+  ...["my", "the", "me", "him", "her", "them", "account", "number", "sending", "money", "send", "a", "an", "of", "it"],
   // Mots du lexique (« envoyer », « Orange Money »…) : jamais des noms de personnes.
   ...Object.values(INTENT_KEYWORDS).flatMap((byLang) => LANGS.flatMap((l) => (byLang[l] ?? []).flatMap(([p]) => p.split(" ")))),
   ...[...METHODS, ...BILLERS, ...OPERATORS].flatMap((entry) => entry.words.flatMap((w) => w.split(" ")))
@@ -40,14 +41,14 @@ const startsWithAny = (tokens, phrases) =>
   phrases.some((p) => tokens.startsWith(` ${squash(p).replace(/[^\p{L}\p{N}\s+]+/gu, " ").trim()} `));
 
 function detectLanguage(tokens) {
-  const scores = { ha: 0, fr: 0 };
+  const scores = Object.fromEntries(LANGS.map((l) => [l, 0]));
   for (const lang of LANGS) {
     for (const marker of LANGUAGE_MARKERS[lang]) if (has(tokens, marker)) scores[lang] += 1;
     for (const intent of Object.values(INTENT_KEYWORDS)) {
       for (const [phrase] of intent[lang] ?? []) if (has(tokens, phrase)) scores[lang] += 1;
     }
   }
-  const [best, other] = scores.ha >= scores.fr ? ["ha", "fr"] : ["fr", "ha"];
+  const [best, other] = [...LANGS].sort((a, b) => scores[b] - scores[a]);
   const wordCount = tokens.trim().split(" ").filter(Boolean).length;
   const confident =
     (scores[best] >= 2 && scores[best] > scores[other] * 2) ||
@@ -113,7 +114,10 @@ function extractNameQueries(text) {
       .filter((w) => !/\d/u.test(w))
       .filter((w, i, all) => !(i === 0 && NAME_STOPWORDS.has(normalize(w))) || all.length === 1)
       .filter((w) => !NAME_STOPWORDS.has(normalize(w)));
-    if (candidate.length) names.push(candidate.join(" "));
+    // « send five thousand to Amina » : « five thousand » n'est pas un nom.
+    if (candidate.length && !candidate.every((w) => isNumberOrCurrencyWord(squash(w)))) {
+      names.push(candidate.filter((w) => !isNumberOrCurrencyWord(squash(w))).join(" "));
+    }
   }
   return names;
 }
@@ -142,12 +146,17 @@ export function understand(text) {
   let langSwitch = null;
   for (const lang of LANGS) if (LANGUAGE_SWITCH[lang].some((p) => has(tokens, p))) langSwitch = lang;
 
-  const isYes = LANGS.some((l) => startsWithAny(tokens, YES_WORDS[l]));
+  // « Ee », « oui je confirme », « yes please » : un oui est une réponse COURTE
+  // (sinon « I want… » serait lu comme le « i » haoussa, qui veut dire oui).
+  const wordCount = tokens.trim().split(" ").filter(Boolean).length;
+  const isYes = wordCount <= 4 && LANGS.some((l) => startsWithAny(tokens, YES_WORDS[l]));
   const isNo = LANGS.some((l) => startsWithAny(tokens, NO_WORDS[l]));
   const isCorrection = LANGS.some((l) => CORRECTION_MARKERS[l].some((m) => has(tokens, m)));
 
+  // « What is MY balance? » / « c'est quoi MON solde » / « menene a asusuna » : une demande, pas une définition.
+  const possessive = ["my", "mon", "ma", "mes", "asusuna", "kudina"].some((p) => has(tokens, p));
   let intent;
-  if (explainMarker && (term || !Object.keys(intentScores).length)) intent = "EXPLAIN_TERM";
+  if (explainMarker && !possessive && (term || !Object.keys(intentScores).length)) intent = "EXPLAIN_TERM";
   else intent = pickIntent(intentScores);
   if (!intent && langSwitch) intent = "CHANGE_LANGUAGE";
 

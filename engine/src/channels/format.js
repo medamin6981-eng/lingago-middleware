@@ -57,7 +57,11 @@ function ussd(response) {
   const optionsBlock = options.join("\n");
   const room = USSD_MAX - (optionsBlock ? septets(optionsBlock) + 1 : 0);
   const original = toGsm7(response.reply);
-  const body = fitSeptets(original, Math.max(20, room));
+  // Trop long : on retire d'abord les phrases d'introduction (« An gyara. », « To, za mu ci gaba… »),
+  // pour que la relecture — montant, frais, TOTAL, question — reste entière.
+  const lines = original.split("\n");
+  while (lines.length > 1 && septets(lines.join("\n")) > room) lines.shift();
+  const body = fitSeptets(lines.join("\n"), Math.max(20, room));
   const text = [body, optionsBlock].filter(Boolean).join("\n");
   return {
     end_session: response.state === "IDLE" && response.options.length === 0,

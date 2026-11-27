@@ -83,6 +83,27 @@ export const GLOSSARY = {
   }
 };
 
+// Anglais : synonymes compris, libellé, explication.
+const EN = {
+  BALANCE: [["balance", "account balance"], "Balance", "Your balance is the money available in your account right now."],
+  FEES: [["fee", "fees", "charges"], "Fees", "Fees are the extra amount the bank takes to carry out an operation, such as a transfer."],
+  BENEFICIARY: [["beneficiary", "recipient", "payee"], "Recipient", "The recipient is the person who will receive the money you send."],
+  TRANSFER: [["transfer", "money transfer"], "Transfer", "A transfer means sending money from your account to another person's account or phone number."],
+  PIN: [["pin", "pin code", "secret code", "password"], "PIN code", "Your PIN is a secret code that only you know. Never share it with anyone, not even a bank agent."],
+  TOTAL: [["total", "total debited"], "Total debited", "The total debited is the money that leaves your account: the amount sent plus the fees."],
+  HISTORY: [["history", "statement"], "History", "Your history is the list of all the money you have sent, received or paid."],
+  INSUFFICIENT_FUNDS: [["insufficient balance", "insufficient funds"], "Insufficient balance", "Insufficient balance means the money in your account is lower than the amount needed, fees included."],
+  REFERENCE: [["reference", "reference number"], "Reference", "The reference is a number that identifies your operation. Keep it in case of a complaint."],
+  LIMIT: [["limit", "maximum amount", "ceiling"], "Limit", "The limit is the highest amount you can send or pay in a single operation: 500 000 FCFA."],
+  MOBILE_MONEY: [["mobile money", "momo"], "Mobile Money", "Mobile Money lets you keep and send money with your phone number."]
+};
+for (const [id, [synonyms, label, text]] of Object.entries(EN)) {
+  if (!GLOSSARY[id]) continue;
+  GLOSSARY[id].synonyms.en = synonyms;
+  GLOSSARY[id].label.en = label;
+  GLOSSARY[id].en = text;
+}
+
 // Ordre de présentation (les plus utiles d'abord ; l'USSD les affiche par pages).
 export const GLOSSARY_ORDER = ["FEES", "LIMIT", "BENEFICIARY", "BALANCE", "TOTAL", "INSUFFICIENT_FUNDS", "PIN", "REFERENCE", "TRANSFER", "HISTORY", "MOBILE_MONEY"];
 
@@ -92,6 +113,6 @@ export function explain(termId, lang) {
   return {
     label: entry.label[lang] ?? entry.label.fr,
     text: entry[lang] ?? entry.fr,
-    validated: lang === "fr" || entry.haValidated === true
+    validated: lang !== "ha" || entry.haValidated === true
   };
 }

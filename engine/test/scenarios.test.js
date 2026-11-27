@@ -276,18 +276,18 @@ test("USSD : 1er *123# → choix de langue (langue annoncée en premier), choix 
   const turn = (text, extra = {}) =>
     handleGatewayTurn(engine, gatewayPayload({ trace_id: `t${Math.random()}`, input: { type: "menu", text }, language: "hau", ...extra }));
   let { body } = await turn("");
-  assert.match(body.response.text, /^Zabi harshe \/ Choisissez la langue :\n1\. Hausa\n2\. Francais$/u);
+  assert.match(body.response.text, /^Zabi harshe \/ Langue \/ Language:\n1\. Hausa\n2\. Francais\n3\. English$/u);
   ({ body } = await turn("2"));
   assert.equal(body.interpretation.intent, "LANGUAGE_SWITCH");
   assert.equal(body.interpretation.language, "fr");
   assert.match(body.response.text, /^Que voulez-vous faire \?/u);
-  assert.match(body.response.text, /0\. Harshe\/Langue/u);
+  assert.match(body.response.text, /0\. Harshe\/Langue\/Language/u);
   // Nouvelle session USSD, même numéro : directement le menu, dans la langue choisie.
   ({ body } = await turn("", { session_id: "s2" }));
   assert.match(body.response.text, /^Que voulez-vous faire \?/u);
   // « 0 » rouvre le choix ; « 2 » = haoussa (la langue actuelle est proposée en premier).
   ({ body } = await turn("0", { session_id: "s2" }));
-  assert.match(body.response.text, /1\. Francais\n2\. Hausa/u);
+  assert.match(body.response.text, /1\. Francais\n2\. Hausa\n3\. English/u);
   ({ body } = await turn("2", { session_id: "s2" }));
   assert.match(body.response.text, /^Me kake so ka yi\?/u);
 });
@@ -391,4 +391,38 @@ test("Continuité : la mémoire survit à un redémarrage du moteur", async () =
   engine = createEngine({ backend: bank, persistFile: file }); // redémarrage
   const { body } = await ussdTurn(engine, "237690000001", "b", "");
   assert.match(body.response.text, /^En attente : envoi de 5 000 FCFA à Ibrahim Sali/u);
+});
+
+// Anglais (Cameroun bilingue) ---------------------------------------------------------------------
+test("Anglais : écran de langue à 3 choix, conversation complète, bascule sans couper la relecture", async () => {
+  const engine = createEngine({ backend: createMockBackend() });
+  const t = (text, language = "en") => ussdTurn(engine, "237690000001", "e1", text, language);
+  let { body } = await t("");
+  assert.match(body.response.text, /1\. English\n2\. Hausa\n3\. Francais$/u); // langue annoncée en premier
+  ({ body } = await t("1"));
+  assert.match(body.response.text, /^What would you like to do\?/u);
+  ({ body } = await t("Send five thousand to Ibrahim"));
+  assert.equal(body.interpretation.intent, "TRANSFER");
+  assert.equal(body.interpretation.language, "en");
+  assert.match(body.response.text, /Total debited: 5 050 FCFA\. Do you confirm\?/u);
+  ({ body } = await t("No, 3000 instead"));
+  assert.equal(body.interpretation.intent, "CORRECTION");
+  ({ body } = await t("Parle en haoussa"));
+  assert.equal(body.interpretation.language, "hau");
+  assert.match(body.response.text, /Ka tabbatar\?/u); // la question n'est jamais coupée
+  assert.ok(septets(body.response.text) <= 182);
+  ({ body } = await t("What is my balance?"));
+  assert.equal(body.interpretation.intent, "BALANCE_INQUIRY"); // pas une définition
+});
+test("Anglais : écrans de l'appli traduits, emplacements gardés", async () => {
+  const { body } = await handleGatewayTurn(null, {
+    channel: "mobile", type: "ui_translation", language: "en", screen: "home",
+    strings: { "nav.home": { text: "Accueil", max_chars: 12 }, "tx.transfer_out": { text: "Envoi à {name}" }, "review.total": { text: "Total débité" } }
+  });
+  assert.equal(body.language, "en");
+  assert.deepEqual(body.strings, { "nav.home": "Home", "tx.transfer_out": "Sent to {name}", "review.total": "Total debited" });
+});
+test("Anglais : montants en lettres et noms bien séparés", () => {
+  assert.deepEqual(extractAmounts("two thousand five hundred").map((a) => a.value), [2500]);
+  assert.deepEqual(extractAmounts("send a thousand francs").map((a) => a.value), [1000]);
 });

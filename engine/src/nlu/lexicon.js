@@ -111,3 +111,36 @@ export const LANGUAGE_MARKERS = {
     "argent", "compte", "historique", "facture", "credit", "payer", "s'il", "plait", "avec", "mais"
   ]
 };
+
+// ---------------------------------------------------------------------------
+// Anglais (Cameroun bilingue)
+// ---------------------------------------------------------------------------
+Object.assign(INTENT_KEYWORDS.CHECK_BALANCE, {
+  en: [["balance", 3], ["my balance", 3], ["check balance", 3], ["how much do i have", 3], ["how much money do i have", 3], ["my account", 1]]
+});
+Object.assign(INTENT_KEYWORDS.TRANSFER, { en: [["send", 3], ["send money", 3], ["transfer", 3]] });
+Object.assign(INTENT_KEYWORDS.CHECK_FEES, {
+  en: [["fee", 4], ["fees", 4], ["charges", 3], ["how much does it cost", 4], ["cost", 3], ["costs", 3]]
+});
+Object.assign(INTENT_KEYWORDS.HISTORY, {
+  en: [["history", 4], ["transactions", 2], ["statement", 3], ["recent transactions", 4], ["last transactions", 4]]
+});
+Object.assign(INTENT_KEYWORDS.BUY_AIRTIME, { en: [["airtime", 4], ["top up", 4], ["credit", 3], ["recharge", 3]] });
+Object.assign(INTENT_KEYWORDS.PAY_BILL, { en: [["bill", 4], ["pay my bill", 4], ["electricity", 3], ["water bill", 3], ["pay", 2]] });
+Object.assign(INTENT_KEYWORDS.MENU, { en: [["hello", 2], ["hi", 2], ["menu", 3], ["help", 3], ["start", 2]] });
+
+BILLERS.find((b) => b.id === "ENEO").words.push("electricity", "power", "light");
+BILLERS.find((b) => b.id === "CAMWATER").words.push("water");
+BILLERS.find((b) => b.id === "CANAL").words.push("tv");
+BILLERS.find((b) => b.id === "CAMTEL").words.push("landline");
+
+EXPLAIN_MARKERS.en = ["what is", "what does", "what's", "whats", "what are", "explain", "meaning of", "define", "means"];
+YES_WORDS.en = ["yes", "yeah", "yep", "ok", "okay", "confirm", "sure", "go ahead"];
+NO_WORDS.en = ["no", "nope", "cancel", "stop", "don't", "do not"];
+CORRECTION_MARKERS.en = ["instead", "rather", "no", "change", "correct", "i meant", "actually", "not"];
+LANGUAGE_SWITCH.en = ["english", "in english", "anglais", "en anglais", "turanci", "da turanci", "cikin turanci"];
+LANGUAGE_MARKERS.en = [
+  "i", "want", "my", "the", "to", "send", "balance", "fee", "fees", "how", "much", "what", "is", "please",
+  "account", "money", "pay", "bill", "airtime", "history", "transactions", "from", "for", "do", "does",
+  "you", "me", "have", "check", "show", "can", "would", "like"
+];

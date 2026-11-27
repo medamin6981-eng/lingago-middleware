@@ -108,7 +108,7 @@ export function createEngine({ backend, defaultLang = "ha", team = "Lingago", ma
    * Chaque langue est écrite dans sa propre langue : on ne parle français à personne.
    * La langue annoncée par la passerelle est proposée en premier.
    */
-  const LANG_LABELS = { ha: "Hausa", fr: "Français" };
+  const LANG_LABELS = { ha: "Hausa", fr: "Français", en: "English" };
   const offerLanguages = (turn) => {
     const order = [turn.session.lang, ...LANGS.filter((l) => l !== turn.session.lang)];
     say(turn, "lang.choose");

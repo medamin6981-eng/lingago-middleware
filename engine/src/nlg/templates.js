@@ -11,6 +11,8 @@
 // ⚠ Question pour le linguiste : le moteur tutoie au masculin (« ka »).
 //   Faut-il une forme neutre/polie, ou détecter « ki » (féminin) ?
 
+import { TEMPLATES_EN } from "./templates.en.js";
+
 export const TEMPLATES = {
   // --- Menu -------------------------------------------------------------
   "menu.title": { fr: "Que voulez-vous faire ?", ha: "Me kake so ka yi?", haValidated: false },
@@ -35,8 +37,8 @@ export const TEMPLATES = {
   },
   "last.failed": { fr: "Votre dernière opération n'a pas abouti.", ha: "Ma'amalarka ta ƙarshe ba ta yi nasara ba.", haValidated: false },
   "opt.more": { fr: "Suite", ha: "Gaba", haValidated: false },
-  "opt.language": { fr: "Harshe/Langue", ha: "Harshe/Langue", haValidated: false },
-  "lang.choose": { fr: "Zaɓi harshe / Choisissez la langue :", ha: "Zaɓi harshe / Choisissez la langue :", haValidated: false },
+  "opt.language": { fr: "Harshe/Langue/Language", ha: "Harshe/Langue/Language", haValidated: false },
+  "lang.choose": { fr: "Zaɓi harshe / Langue / Language:", ha: "Zaɓi harshe / Langue / Language:", haValidated: false },
   "opt.yes": { fr: "Oui, je confirme", ha: "Ee, na tabbatar", haValidated: false },
   "opt.no": { fr: "Non, annuler", ha: "A'a, soke", haValidated: false },
 
@@ -208,6 +210,9 @@ export const TEMPLATES = {
   }
 };
 
+// Anglais (Cameroun bilingue) : fichier séparé, mêmes clés.
+for (const [key, en] of Object.entries(TEMPLATES_EN)) if (TEMPLATES[key]) TEMPLATES[key].en = en;
+
 /**
  * Remplit un modèle. Lève une erreur si une valeur fournie n'apparaît pas
  * à l'identique dans le résultat (contrôle d'intégrité des montants/noms).
@@ -225,5 +230,6 @@ export function render(key, lang, params = {}) {
     }
   }
   if (/\{\w+\}/u.test(text)) throw new Error(`Valeur manquante dans ${key} : ${text}`);
-  return { text, validated: lang === "fr" || template.haValidated === true, key };
+  // Seul le haoussa passe par la relecture du linguiste ; français et anglais sont rédigés par l'équipe.
+  return { text, validated: lang !== "ha" || template.haValidated === true, key };
 }
