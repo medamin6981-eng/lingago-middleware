@@ -1,0 +1,14 @@
+# Historique — équipe Lingago
+
+| Version | Date | Apport |
+|---|---|---|
+| Présélection | nov. 2026 | Extension Chrome : traduction d'une page en haoussa (dictionnaire + MyMemory), montants protégés, survol du texte d'origine, commande vocale |
+| V1 | 24/11 | Moteur linguistique : compréhension haoussa/français, dialogue à états, réponses validées, démo 6 canaux |
+| V2–V3 | 25/11 | Branchement au bac à sable : passerelle `/middleware`, API bancaire réelle (X-Team-Key, X-Trace-Id) |
+| V4–V5 | 25/11 | Mobile et web : traduction des écrans (`ui_translation`), placeholders et longueurs contrôlés |
+| V6 | 26/11 | Écran d'accueil réel à 100 %, statuts SAFINUM, filtres de l'historique, glossaire USSD paginé |
+| V7 | 26/11 | Écran de choix de langue USSD, langue retenue par numéro ; continuité multicanale (opération en attente, dernier échec), sessions persistantes |
+| V8 | 26/11 | Anglais, troisième langue (USSD et écrans de l'appli) |
+| V9 | 27/11 | Voix : Piper haoussa (voix n°5 choisie par le linguiste) + enregistrements du linguiste |
+| V9.1–V9.2 | 27/11 | Prononciation (minuscules, montants, heures) ; extension « Lingago Hausa » pour la lecture vocale du bac à sable |
+| V9.3 | 27/11 | Audit : tunnel public cloisonné, numéros masqués dans les journaux, en-têtes de sécurité, documentation |

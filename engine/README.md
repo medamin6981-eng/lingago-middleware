@@ -100,7 +100,14 @@ npm start             # terminal 1 : le moteur appelle Piper sur http://127.0.0.
 | `src/nlg/templates.js` | **Toutes** les phrases de réponse fr/ha, avec l'indicateur `haValidated` |
 | `src/nlg/glossary.js` | Explications des termes financiers |
 | `src/channels/format.js` | Mise en forme par canal (USSD ≤ 182 caractères, lettres ɗ/ƙ/ɓ remplacées pour les téléphones basiques) |
-| `src/backend/` | `mock.js` (démo) et `safinum.js` (à compléter), avec la même interface |
+| `src/backend/` | `safinum.js` (API bancaire réelle, X-Team-Key + X-Trace-Id) et `mock.js` (démo hors ligne), même interface |
+| `src/gateway.js` | Contrat de la passerelle SAFINUM : tours USSD/mobile/web et écrans `ui_translation` |
+| `src/context.js` | Contexte d'un tour (trace, échéance, appels bancaires), propagé sans paramètre |
+| `src/persistence.js` | Sessions sauvegardées sur disque (reprise après redémarrage, 24 h) |
+| `src/ui/` | Catalogues des écrans de l'appli (haoussa, anglais) + contrôle des `{placeholders}` |
+| `src/tts/` | Voix : texte prononçable, Piper, enregistrements du linguiste |
+| `src/security.js` | Cloisonnement du tunnel public, masquage des numéros, en-têtes de sécurité |
+| `extension-voix/` | Extension navigateur qui ajoute la voix « Lingago Hausa » |
 
 ## Garanties de sécurité (à mettre en avant devant le jury)
 
@@ -110,6 +117,10 @@ npm start             # terminal 1 : le moteur appelle Piper sur http://127.0.0.
 4. **Transparence linguistique.** Chaque réponse indique `validation.linguistically_validated` et liste les phrases pas encore relues.
 5. **Code PIN.** Un message contenant un PIN déclenche un avertissement et n'est pas journalisé : les chiffres sont masqués.
 6. **Solde insuffisant.** Il est détecté avant la confirmation, et rien n'est débité.
+7. **Création et confirmation séparées.** Une opération est créée « en attente » ; elle n'est confirmée qu'au tour suivant, sur un « oui » explicite (jamais dans la même trace).
+8. **Traçabilité.** Chaque appel bancaire porte la clé d'équipe et le `X-Trace-Id` du tour ; chaque tour est journalisé (intention, paramètres, appels, durée).
+9. **Tunnel cloisonné.** Par l'adresse publique, seules la passerelle (`/middleware`), la voix et l'état de santé répondent ; traces, journal et page de démo restent locaux (403). `EXPOSE_DEBUG=1` pour les rouvrir.
+10. **Secrets et journaux.** La clé d'équipe reste dans `.env` (jamais commité) ; les numéros sont masqués dans le terminal (`2376•••••914`).
 
 ## Contrat d'API (pour les adaptateurs de canal)
 

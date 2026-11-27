@@ -32,6 +32,7 @@ const { handleGatewayTurn, gatewayLog } = await import("./gateway.js");
 const { CHANNELS } = await import("./channels/format.js");
 const { uiSeen } = await import("./ui/translate.js");
 const { createTts } = await import("./tts/index.js");
+const { isAllowed, maskPhone, SECURITY_HEADERS } = await import("./security.js");
 
 const PORT = Number(process.env.PORT ?? 3000);
 const backend = process.env.BACKEND === "safinum" ? createSafinumBackend() : createMockBackend();
@@ -50,6 +51,7 @@ const PLAYGROUND = fileURLToPath(new URL("../public/playground.html", import.met
 function send(res, status, body, type = "application/json; charset=utf-8") {
   res.writeHead(status, {
     "content-type": type,
+    ...SECURITY_HEADERS,
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
     "access-control-allow-headers": "content-type, authorization, x-trace-id, ngrok-skip-browser-warning",
@@ -76,6 +78,10 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host ?? "localhost"}`);
   try {
     if (req.method === "OPTIONS") return send(res, 204, "");
+    // Par le tunnel public : uniquement la passerelle, la voix et l'état de santé.
+    if (!isAllowed(url.pathname, req.headers)) {
+      return send(res, 403, { error: "Route réservée à l'ordinateur de l'équipe (ouvrir http://localhost:" + PORT + ")" });
+    }
 
     // ---- Passerelle SAFINUM --------------------------------------------------
     if (url.pathname.startsWith("/middleware")) {
@@ -91,7 +97,7 @@ const server = createServer(async (req, res) => {
           return send(res, 200, body);
         }
         console.log(
-          `[${payload.channel}] ${payload.phone ?? "?"} « ${String(payload.input?.text ?? "").slice(0, 60)} » → ${body.interpretation.intent}` +
+          `[${payload.channel}] ${maskPhone(payload.phone)} « ${String(payload.input?.text ?? "").slice(0, 60)} » → ${body.interpretation.intent}` +
             ` · ${r.status} · tx ${body.transaction.id ?? "-"}/${body.transaction.status} · ${r.bank_calls.length} appel(s) banque · ${r.duration_ms} ms`
         );
         return send(res, 200, body);

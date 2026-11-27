@@ -1,4 +1,10 @@
-# Safinum Haoussa
+# Safinum Haoussa — équipe Lingago
+
+> **Structure du dépôt**
+> - `engine/` : **finale** — couche linguistique multicanale (haoussa, français, anglais) branchée sur le bac à sable SAFINUM. Voir `engine/README.md` et `engine/CHANGELOG.md`.
+> - Racine (`manifest.json`, `content.js`…) : **présélection** — extension Chrome qui traduit une page web en haoussa (décrite ci-dessous).
+> - `Docs/` : documents de l'équipe.
+
 
 Extension Chrome qui traduit en haoussa l'interface des services financiers en ligne (banque, mobile money, microfinance), sans toucher à leur code.
 
