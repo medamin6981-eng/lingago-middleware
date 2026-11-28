@@ -70,7 +70,7 @@ npm start             # terminal 1 : le moteur appelle Piper sur http://127.0.0.
 - Avant la lecture, le moteur prépare le texte : les **montants en lettres** (*5 000 FCFA → dubu biyar sefa*), car la voix haoussa a été entraînée sans chiffres, et les **numéros chiffre par chiffre**.
 - **Voix hybride** : pour une phrase fixe, le moteur utilise `voix/<langue>/<clé>.wav` s'il existe (voix du linguiste), sinon Piper. Les morceaux sont assemblés en un seul audio.
 - Liste des phrases à enregistrer : `npm run voix:script`, puis `voix/script-enregistrement-ha.csv`.
-- Conversion des enregistrements (m4a, mp3…) au bon format : `npm run voix:convertir -- <dossier>` (nécessite `ffmpeg`).
+- Import des enregistrements du linguiste (dossier ou zip, m4a, mp3…) : `npm run voix:convertir -- <dossier ou zip>` (nécessite `ffmpeg`) — voir `voix/README.md`.
 - Diagnostic : `GET /v1/tts/health`. Si Piper est éteint, le moteur continue de fonctionner, simplement sans voix.
 - Licence de la voix Murya (adab-tech) : **CC-BY-NC-SA 4.0**, usage non commercial. La voix enregistrée par le linguiste vous appartient.
 - Hors contrat SAFINUM : leur passerelle n'accepte que du texte. La voix sert notre page de démo et les futurs partenaires (serveur vocal).
@@ -177,3 +177,11 @@ Installation : voir `extension-voix/README.md`.
 Déclarer les 6 canaux : `npm run register -- https://<adresse-publique>`.
 Notre audio de serveur vocal n'est pas lisible derrière ngrok gratuit (page d'avertissement) : pour l'entendre côté jury, déclarer `ivr` avec une adresse cloudflared (`npm run register -- https://xxx.trycloudflare.com ivr`). Sinon le simulateur lit le texte (aucune pénalité).
 Reconnaissance vocale (une fois) : `~/safinum-voix/.venv/bin/pip install faster-whisper`, puis `npm run asr` (modèle `small`, téléchargé au premier lancement ; `ASR_MODEL=base` plus rapide). État : `http://localhost:3000/v1/asr/health`.
+
+## Surligneur de lecture et voix du linguiste (V11)
+
+- **Page de démo** : pendant la lecture (🔊 Saurara), la phrase lue est éclairée et le mot prononcé surligné ; second clic = arrêt.
+  `POST /v1/tts` avec `"format": "json"` renvoie l'audio **et** la chronologie des mots (durée exacte de chaque morceau, mots répartis selon leur longueur prononcée).
+- **Extension « Lingago Hausa »** : envoie les événements standard `word` et `sentence` (position du mot lu) à toute page qui lit avec la voix.
+  Option **désactivée par défaut** : surligner le mot lu sur les pages du bac à sable (API CSS Custom Highlight : aucun texte de la page modifié).
+- **Voix du linguiste** : `npm run voix:convertir -- <dossier ou zip>` ; utilisées automatiquement, gardées en mémoire.

@@ -1,15 +1,41 @@
 {
   "manifest_version": 3,
   "name": "Lingago — Voix haoussa",
-  "version": "0.9.2",
-  "description": "Ajoute au navigateur une voix haoussa (Lingago Hausa) servie par le moteur Lingago : Piper, voix n°5, montants en lettres, enregistrements du linguiste.",
-  "permissions": ["ttsEngine", "tts", "offscreen", "storage"],
-  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*", "https://*.ngrok-free.dev/*", "https://*.ngrok-free.app/*"],
-  "background": { "service_worker": "background.js" },
+  "version": "0.11.0",
+  "description": "Ajoute au navigateur une voix haoussa (Lingago Hausa) servie par le moteur Lingago : Piper voix n°5, voix enregistrée du linguiste, positions des mots pour le surlignage.",
+  "permissions": [
+    "ttsEngine",
+    "tts",
+    "offscreen",
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://*.ngrok-free.dev/*",
+    "https://*.ngrok-free.app/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "options_page": "options.html",
   "tts_engine": {
     "voices": [
-      { "voice_name": "Lingago Hausa", "lang": "ha", "event_types": ["start", "end", "error"] }
+      {
+        "voice_name": "Lingago Hausa",
+        "lang": "ha",
+        "event_types": [
+          "start",
+          "end",
+          "error",
+          "word",
+          "sentence"
+        ]
+      }
     ]
-  }
+  },
+  "optional_host_permissions": [
+    "https://safinum.cm/*"
+  ]
 }

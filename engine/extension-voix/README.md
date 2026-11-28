@@ -20,3 +20,10 @@ Clic droit sur l'icône de l'extension → **Options** :
 - option : voix française et anglaise Piper.
 
 Prérequis : `npm start` (moteur) et `npm run voix` (Piper) lancés.
+
+## Surligneur (V11)
+- Événements `word` et `sentence` : position exacte, dans le texte lu, du mot prononcé.
+- Option « Surligner le mot lu sur les pages du bac à sable » (désactivée par défaut) : Chrome
+  demande l'accès à safinum.cm ; le mot lu est surligné par un calque de couleur, sans modifier
+  le texte de la page. Décocher l'option retire l'accès.
+- Après mise à jour de l'extension : chrome://extensions → ⟳ sur la carte « Lingago — Voix haoussa ».

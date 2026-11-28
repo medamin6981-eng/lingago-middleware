@@ -37,6 +37,14 @@
   th { background:#f1f5f9; font-weight:600; }
   td code { font-size:11.5px; }
   .st-SUCCESS { color:var(--brand); font-weight:600; } .st-FAILED, .st-BLOCKED { color:var(--err); font-weight:600; }
+  /* Surligneur de lecture */
+  .reading { margin:4px 0 2px; line-height:1.6; }
+  .reading .line { display:block; padding:1px 5px; border-radius:6px; transition:background .15s; }
+  .reading .line.now { background:rgba(201,130,43,.16); }
+  .reading .w { border-radius:4px; padding:0 1px; margin:0 -1px; transition:background .08s, color .08s; }
+  .reading .w.now { background:#C9822B; color:#fff; text-decoration:underline; text-underline-offset:3px; }
+  .reading .w.done { color:#64748b; }
+  .msg.reading-mode > .body, .msg.reading-mode > .opts { display:none; }
 </style>
 </head>
 <body>
@@ -119,7 +127,7 @@ function renderReply(channel, r) {
   else if (channel === "ivr") body = `🔊 ${esc(r.rendered.speech)}`;
   else body = esc(r.reply);
   const voiceBtn = `<button type="button" class="ghost speak" title="Saurara / Écouter" style="padding:2px 8px;margin-top:6px">🔊 Saurara</button>`;
-  bubble(channel, body + (channel === "ussd" || channel === "sms" ? "" : opts) + meta + voiceBtn, "bot");
+  bubble(channel, `<div class="body">${body}</div>` + (channel === "ussd" || channel === "sms" ? "" : opts) + meta + voiceBtn, "bot");
   const last = [...document.querySelectorAll(`[data-channel="${channel}"] .speak`)].pop();
   last.onclick = () => speak(r.speech, last);
   if ($("#autovoice").checked && channel === "web") speak(r.speech, last);
@@ -128,22 +136,81 @@ function renderReply(channel, r) {
   });
 }
 
-// Voix : POST /v1/tts → WAV (Piper + enregistrements du linguiste)
+// Voix : POST /v1/tts (format json) → audio + chronologie des mots.
+// Surligneur : pendant la lecture, la phrase lue est éclairée et le mot prononcé est surligné.
+let reading = null;
+
+function stopReading() {
+  if (!reading) return;
+  reading.audio.pause();
+  cancelAnimationFrame(reading.raf);
+  reading.view.remove();
+  reading.msg.classList.remove("reading-mode");
+  reading.button.textContent = reading.label;
+  URL.revokeObjectURL(reading.audio.src);
+  reading = null;
+}
+
+function readingView(timeline) {
+  const view = document.createElement("div");
+  view.className = "reading";
+  const lines = timeline.parts.map((part) => {
+    const line = document.createElement("span");
+    line.className = "line";
+    let pos = 0;
+    const words = part.words.map((w) => {
+      if (w.start > pos) line.append(part.text.slice(pos, w.start));
+      const span = document.createElement("span");
+      span.className = "w";
+      span.textContent = part.text.slice(w.start, w.end);
+      line.append(span);
+      pos = w.end;
+      return { ...w, el: span };
+    });
+    if (pos < part.text.length) line.append(part.text.slice(pos));
+    view.append(line);
+    return { ...part, el: line, words };
+  });
+  return { view, lines };
+}
+
 async function speak(speech, button) {
+  if (reading?.button === button) return stopReading(); // second clic : arrêter
+  stopReading();
   const label = button.textContent;
   button.textContent = "⏳";
   try {
-    const res = await fetch("/v1/tts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(speech) });
-    if (!res.ok) throw new Error((await res.json()).error);
-    const audio = new Audio(URL.createObjectURL(await res.blob()));
-    button.title = `Sources : ${res.headers.get("x-voice-sources")}`;
+    const res = await fetch("/v1/tts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...speech, format: "json" }) });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.error);
+    const bytes = Uint8Array.from(atob(r.audio), (c) => c.charCodeAt(0));
+    const audio = new Audio(URL.createObjectURL(new Blob([bytes], { type: r.mime })));
+    button.title = `Sources : ${r.sources.join(", ")}`;
+    const msg = button.closest(".msg");
+    const { view, lines } = readingView(r.timeline);
+    msg.prepend(view);
+    msg.classList.add("reading-mode");
+    reading = { audio, view, msg, button, label, raf: 0 };
+    button.textContent = "⏹ Tsaya";
+    const tick = () => {
+      const t = audio.currentTime;
+      for (const line of lines) {
+        line.el.classList.toggle("now", t >= line.start && t < line.end + 0.2);
+        for (const w of line.words) {
+          w.el.classList.toggle("now", t >= w.t0 && t < w.t1);
+          w.el.classList.toggle("done", t >= w.t1);
+        }
+      }
+      if (reading?.audio === audio && !audio.ended) reading.raf = requestAnimationFrame(tick);
+    };
+    audio.onended = () => setTimeout(() => reading?.audio === audio && stopReading(), 600);
     await audio.play();
+    tick();
   } catch (err) {
+    stopReading();
     button.title = err.message;
     button.textContent = "🔇 voix indisponible";
-    return;
   }
-  button.textContent = label;
 }
 
 async function send(channel, text) {

@@ -156,7 +156,11 @@ const server = createServer(async (req, res) => {
       if (!total) return send(res, 400, { error: "Champ requis : text ou parts" });
       if (total > 1500) return send(res, 413, { error: "Texte trop long pour la voix (1 500 caractères max)" });
       try {
-        const { wav, sources } = await tts.speak({ lang, parts, text: body.text });
+        const { wav, sources, timeline } = await tts.speak({ lang, parts, text: body.text });
+        // format=json : audio + chronologie des mots (surligneur de lecture)
+        if (body.format === "json" || url.searchParams.get("format") === "json") {
+          return send(res, 200, { mime: "audio/wav", audio: wav.toString("base64"), sources, timeline });
+        }
         res.writeHead(200, {
           "content-type": "audio/wav",
           "content-length": wav.length,

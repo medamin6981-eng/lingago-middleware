@@ -12,9 +12,9 @@
 // Variables (.env) : PIPER_URL, TTS_VOICE_HA, TTS_SPEAKER_HA, TTS_VOICE_FR, TTS_VOICE_EN,
 //                    TTS_RECORDINGS_DIR, TTS_CURRENCY_HA
 
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { speakable } from "./speech.js";
+import { buildTimeline, wavSeconds } from "./timeline.js";
+import { createRecordings } from "./recordings.js";
 
 const MAX_CACHE = 300;
 const SILENCE_MS = 250;
@@ -110,11 +110,7 @@ export function createTts({
     }
   }
 
-  function recording(lang, key) {
-    if (!recordingsDir || !key || !/^[\w.-]+$/u.test(key)) return null;
-    const file = join(recordingsDir, lang, `${key}.wav`);
-    return existsSync(file) ? readFileSync(file) : null;
-  }
+  const recordings = createRecordings(recordingsDir);
 
   /**
    * @param {{lang: string, parts?: Array<{key?: string, text: string, fixed?: boolean}>, text?: string}} request
@@ -124,33 +120,36 @@ export function createTts({
     const list = (parts?.length ? parts : [{ text }]).filter((p) => p?.text && String(p.text).trim());
     if (!list.length) throw new Error("Rien à lire");
     const sources = [];
-    const wavs = [];
-    for (const part of list) {
-      const recorded = part.fixed ? recording(lang, part.key) : null;
-      if (recorded) {
-        wavs.push(recorded);
-        sources.push(`enregistrement:${part.key}`);
-      } else {
-        wavs.push(await piper(speakable(part.text, lang), lang));
-        sources.push("piper");
-      }
-    }
+    // Morceaux synthétisés en parallèle (Piper traite plusieurs requêtes) : réponse plus rapide.
+    const wavs = await Promise.all(
+      list.map(async (part) => {
+        const recorded = recordings.find(lang, part);
+        if (recorded) return { wav: recorded.wav, source: `enregistrement:${recorded.key}` };
+        return { wav: await piper(speakable(part.text, lang), lang), source: "piper" };
+      })
+    );
+    let chosen = wavs.map((w) => w.wav);
+    wavs.forEach((w) => sources.push(w.source));
+    let wav;
     try {
-      return { wav: wavs.length === 1 ? wavs[0] : joinWavs(wavs), sources };
+      wav = chosen.length === 1 ? chosen[0] : joinWavs(chosen);
     } catch (error) {
       // Enregistrement au mauvais format : on relit tout avec Piper plutôt que d'échouer.
       console.error("Voix :", error.message);
-      const all = await Promise.all(list.map((p) => piper(speakable(p.text, lang), lang)));
-      return { wav: all.length === 1 ? all[0] : joinWavs(all), sources: list.map(() => "piper") };
+      chosen = await Promise.all(list.map((p) => piper(speakable(p.text, lang), lang)));
+      sources.splice(0, sources.length, ...list.map(() => "piper"));
+      wav = chosen.length === 1 ? chosen[0] : joinWavs(chosen);
     }
+    const timeline = buildTimeline(list, chosen.map(wavSeconds), chosen.length > 1 ? SILENCE_MS / 1000 : 0, lang);
+    return { wav, sources, timeline };
   }
 
   async function health() {
     try {
       const res = await fetch(`${url.replace(/\/+$/u, "")}/voices`, { signal: AbortSignal.timeout(3000) });
-      return { piper: res.ok ? "ok" : `HTTP ${res.status}`, url, voices, recordings: recordingsDir };
+      return { piper: res.ok ? "ok" : `HTTP ${res.status}`, url, voices, recordings: recordingsDir, enregistrements: recordings.summary() };
     } catch (error) {
-      return { piper: `injoignable (${error.message})`, url, voices, recordings: recordingsDir };
+      return { piper: `injoignable (${error.message})`, url, voices, recordings: recordingsDir, enregistrements: recordings.summary() };
     }
   }
 

@@ -8,8 +8,9 @@
 // Le texte est envoyé à NOTRE moteur (/v1/tts) qui le prépare (montants en lettres,
 // numéros chiffre par chiffre, minuscules) et le fait lire par Piper, voix n°5.
 
-const DEFAULTS = { engineUrl: "http://localhost:3000", fr: false, en: false };
-const EVENTS = ["start", "end", "error"];
+const DEFAULTS = { engineUrl: "http://localhost:3000", fr: false, en: false, highlightPage: false };
+const EVENTS = ["start", "end", "error", "word", "sentence"];
+const PAGE_URLS = ["https://safinum.cm/*"];
 const VOICES = {
   ha: { voice_name: "Lingago Hausa", lang: "ha" },
   fr: { voice_name: "Lingago Français", lang: "fr-FR" },
@@ -48,11 +49,11 @@ async function ensureOffscreen() {
   }
 }
 
-let current = null; // { id, sendTtsEvent }
+let current = null; // { id, sendTtsEvent, text }
 
 chrome.ttsEngine.onSpeak.addListener(async (utterance, options, sendTtsEvent) => {
   const id = crypto.randomUUID();
-  current = { id, sendTtsEvent };
+  current = { id, sendTtsEvent, text: utterance };
   try {
     await ensureOffscreen();
     const s = await settings();
@@ -74,18 +75,38 @@ chrome.ttsEngine.onSpeak.addListener(async (utterance, options, sendTtsEvent) =>
 
 chrome.ttsEngine.onStop.addListener(() => {
   current = null;
+  toPage({ type: "clear" });
   chrome.runtime.sendMessage({ target: "offscreen", type: "stop" }).catch(() => {});
 });
+
+// Surligneur sur la page (option, désactivée par défaut) : position du mot lu envoyée aux
+// onglets du bac à sable, où highlighter.js l'éclaire sans modifier le contenu de la page.
+async function toPage(message) {
+  const s = await settings();
+  if (!s.highlightPage) return;
+  try {
+    const tabs = await chrome.tabs.query({ url: PAGE_URLS });
+    for (const tab of tabs) chrome.tabs.sendMessage(tab.id, { target: "lingago-page", ...message }).catch(() => {});
+  } catch {
+    /* permission retirée : rien à faire */
+  }
+}
 
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg?.target !== "background" || !current || msg.id !== current.id) return;
   if (msg.type === "start") current.sendTtsEvent({ type: "start", charIndex: 0 });
-  else if (msg.type === "end") {
+  else if (msg.type === "word" || msg.type === "sentence") {
+    // Événements standard de la synthèse vocale : toute page qui écoute « onboundary » en profite.
+    current.sendTtsEvent({ type: msg.type, charIndex: msg.charIndex, length: msg.length });
+    toPage({ type: msg.type, text: current.text, charIndex: msg.charIndex, length: msg.length });
+  } else if (msg.type === "end") {
     current.sendTtsEvent({ type: "end", charIndex: msg.length ?? 0 });
     current = null;
+    toPage({ type: "clear" });
   } else if (msg.type === "error") {
     current.sendTtsEvent({ type: "error", errorMessage: msg.message });
     current = null;
+    toPage({ type: "clear" });
   }
   // « ping » : garde le service worker éveillé pendant une longue lecture.
 });

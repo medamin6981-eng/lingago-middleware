@@ -108,3 +108,40 @@ test("haoussa : parenthèses, barres, tirets et accents français retirés (inco
   assert.match(out, /francais/u);
   assert.match(out, /ɓ/u, "les lettres haoussa restent");
 });
+
+test("Surligneur : chronologie des mots — ordre, bornes, montant compté comme un seul mot", async () => {
+  const { buildTimeline, wordsOf } = await import("../src/tts/timeline.js");
+  const words = wordsOf("Za ka aika 5 000 FCFA zuwa Ibrahim.", "ha");
+  assert.deepEqual(words.map((w) => w.text), ["Za", "ka", "aika", "5 000 FCFA", "zuwa", "Ibrahim."]);
+  const w = words.find((x) => x.text === "5 000 FCFA");
+  assert.ok(w.weight > words.find((x) => x.text === "aika").weight, "le montant se prononce plus longtemps");
+  const tl = buildTimeline([{ text: "Me kake so ka yi?" }, { text: "Danna 1 don: Ee" }], [1.5, 1.2], 0.25, "ha");
+  assert.equal(tl.duration, 2.95);
+  assert.equal(tl.parts[1].start, 1.75);
+  for (const p of tl.parts) {
+    let prev = p.start;
+    for (const x of p.words) {
+      assert.ok(x.t0 >= prev - 1e-9 && x.t1 > x.t0 && x.t1 <= p.end + 1e-9);
+      prev = x.t1;
+    }
+  }
+});
+
+test("Voix du linguiste : trouvée par sa clé ET par son texte exact, gardée en mémoire", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { createRecordings } = await import("../src/tts/recordings.js");
+  const { render } = await import("../src/nlg/templates.js");
+  const dir = mkdtempSync(join(tmpdir(), "voix-"));
+  mkdirSync(join(dir, "ha"));
+  const wav = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(40)]);
+  writeFileSync(join(dir, "ha", "menu.title.wav"), wav);
+  const rec = createRecordings(dir);
+  assert.equal(rec.find("ha", { key: "menu.title", fixed: true, text: "x" }).key, "menu.title");
+  const phrase = render("menu.title", "ha").text;
+  assert.equal(rec.find("ha", { text: phrase.toUpperCase() + " " }).key, "menu.title", "texte reconnu sans la clé");
+  assert.equal(rec.find("ha", { text: "Aika dubu biyar" }), null);
+  assert.equal(rec.find("fr", { key: "menu.title", fixed: true, text: "x" }), null);
+  assert.deepEqual(rec.summary(), { ha: 1, fr: 0, en: 0 });
+});
