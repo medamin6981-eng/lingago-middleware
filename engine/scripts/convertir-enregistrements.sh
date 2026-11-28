@@ -2,8 +2,8 @@
 # Convertit les enregistrements du linguiste (m4a, mp3, ogg, wav…) au format de Piper :
 # WAV PCM 16 bits, mono, 22 050 Hz, avec les silences de début et de fin retirés.
 #
-#   npm run voix:convertir -- ~/Téléchargements/enregistrements        (langue : ha)
-#   npm run voix:convertir -- ~/Téléchargements/recordings fr
+#   npm run voix:convertir -- ~/Downloads/enregistrements        (langue : ha)
+#   npm run voix:convertir -- ~/Downloads/recordings fr
 #
 # Chaque fichier doit porter le nom de sa clé : menu.title.m4a → voix/ha/menu.title.wav
 set -euo pipefail

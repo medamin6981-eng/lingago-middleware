@@ -1,7 +1,7 @@
 // Importe les enregistrements du linguiste dans voix/<langue>/<clé>.wav, prêts pour le moteur.
 //
-//   npm run voix:convertir -- ~/Téléchargements/enregistrements        (dossier)
-//   npm run voix:convertir -- ~/Téléchargements/voix-linguiste.zip     (archive zip)
+//   npm run voix:convertir -- ~/Downloads/enregistrements        (dossier)
+//   npm run voix:convertir -- ~/Downloads/voix-linguiste.zip     (archive zip)
 //   npm run voix:convertir -- <dossier ou zip> fr                      (autre langue)
 //
 // Nom de chaque fichier, au choix :

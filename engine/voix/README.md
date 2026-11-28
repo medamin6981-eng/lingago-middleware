@@ -5,8 +5,8 @@ WAV PCM 16 bits, mono, 22 050 Hz (comme Piper). La liste des phrases et leur cl�
 `script-enregistrement-ha.csv` (régénérer avec `npm run voix:script`).
 
 ## Importer
-    npm run voix:convertir -- ~/Téléchargements/enregistrements       # dossier
-    npm run voix:convertir -- ~/Téléchargements/voix-linguiste.zip    # ou archive zip
+    npm run voix:convertir -- ~/Downloads/enregistrements       # dossier
+    npm run voix:convertir -- ~/Downloads/voix-linguiste.zip    # ou archive zip
 
 Noms acceptés : la clé (`menu.title.m4a`) ou le numéro de ligne du script (`1.m4a`, `01 - menu.mp3`).
 Formats : m4a, mp3, ogg, opus, aac, amr, wav, flac… Silences retirés, volume harmonisé à −18 LUFS.
