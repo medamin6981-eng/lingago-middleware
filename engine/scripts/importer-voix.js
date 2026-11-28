@@ -12,7 +12,7 @@
 // Le moteur prend les nouveaux fichiers en compte tout seul, sans redémarrage.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 
@@ -79,6 +79,9 @@ const failed = [];
 for (const file of files.sort()) {
   const key = keyFor(file);
   if (!key) {
+    // Nom muet (ex. « WhatsApp Audio … ») : mis en attente, à attribuer à l'oreille sur /voix
+    mkdirSync(join(root, "voix", "_inbox"), { recursive: true });
+    copyFileSync(file, join(root, "voix", "_inbox", basename(file)));
     unmatched.push(basename(file));
     continue;
   }
@@ -94,7 +97,10 @@ for (const file of files.sort()) {
 
 console.log(`✔ ${done.length} enregistrement(s) importé(s) dans voix/${lang}/`);
 for (const k of done) console.log(`   ${k}`);
-if (unmatched.length) console.log(`? ${unmatched.length} fichier(s) sans clé reconnue (renommer en <clé> ou <numéro de ligne>) :\n   ${unmatched.join("\n   ")}`);
+if (unmatched.length) {
+  console.log(`\n♪ ${unmatched.length} fichier(s) dont le nom ne dit pas la phrase (ex. notes vocales WhatsApp) : mis en attente.`);
+  console.log("  → Moteur lancé (npm start), ouvrez http://localhost:3000/voix pour les écouter et les attribuer.");
+}
 if (failed.length) console.log(`✘ ${failed.length} fichier(s) illisible(s) :\n   ${failed.join("\n   ")}`);
 const missing = [...keys].filter((k) => !existsSync(join(dest, `${k}.wav`)));
 if (keys.size) console.log(`Couverture : ${keys.size - missing.length}/${keys.size} phrases du script.${missing.length ? " Manquantes en priorité : " + missing.slice(0, 5).join(", ") : ""}`);

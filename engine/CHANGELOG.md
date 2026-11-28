@@ -15,3 +15,4 @@
 | V10 | 27/11 | Canaux v2 : SMS (sans session, 3 segments GSM-7), guichet automatique (écrans atm_*), serveur vocal (DTMF, parole via Whisper local, notre voix en MP3 dans response.audio) |
 | V10.1–V10.2 | 27/11 | Voix sans signes inconnus ; guichet automatique traduit (47 textes, haoussa et anglais) ; spécification OpenAPI 3 |
 | V11 | 28/11 | Surligneur de lecture (page de démo, événements word/sentence de l'extension, option sur les pages du bac à sable) ; import des enregistrements du linguiste (zip ou dossier, volume harmonisé) gardés en mémoire et reconnus aussi par leur texte ; synthèse des morceaux en parallèle ; audit final |
+| V11.1 | 28/11 | Page « Attribuer les voix » (/voix) : enregistrements WhatsApp du linguiste pré-attribués (ordre d'envoi et durée, ou Whisper), doublons écartés, validation à l'oreille puis conversion immédiate |

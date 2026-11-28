@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Lingago — attribuer les voix du linguiste</title>
+<style>
+  :root { --ink:#1b2559; --ocre:#c9822b; --vert:#0f766e; --gris:#64748b; --fond:#eef1f8; }
+  * { box-sizing:border-box; }
+  body { font:15px/1.5 system-ui, sans-serif; margin:0; color:#1a1a2e; background:#fff; }
+  header { background:var(--ink); color:#fff; padding:18px 28px; }
+  header h1 { margin:0 0 4px; font-size:22px; }
+  header p { margin:0; color:#e7b66b; }
+  main { max-width:1100px; margin:0 auto; padding:18px 28px 60px; }
+  .aide { background:var(--fond); border-radius:10px; padding:12px 16px; margin-bottom:16px; }
+  .barre { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+  .barre .compteur { font-weight:600; color:var(--ink); }
+  button { font:inherit; padding:6px 12px; border-radius:7px; border:1px solid #cbd5e1; background:#fff; cursor:pointer; }
+  button.principal { background:var(--ocre); border-color:var(--ocre); color:#fff; font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  .ligne { display:grid; grid-template-columns:34px 260px 1fr 110px; gap:12px; align-items:start; padding:12px 0; border-top:1px solid #e2e8f0; }
+  .num { font-weight:700; color:var(--ocre); font-size:18px; }
+  audio { width:100%; height:36px; }
+  .meta { font-size:12.5px; color:var(--gris); }
+  select { width:100%; font:inherit; padding:5px; border-radius:6px; border:1px solid #cbd5e1; }
+  .phrase { margin-top:6px; font-size:17px; color:var(--ink); }
+  .badge { display:inline-block; font-size:12px; padding:1px 8px; border-radius:20px; background:var(--fond); color:var(--ink); margin-right:6px; }
+  .badge.doute { background:#fef3c7; color:#92400e; }
+  .ok { color:var(--vert); font-weight:600; font-size:13px; }
+  .err { color:#b4412f; font-size:13px; }
+  .doublons { margin-top:24px; color:var(--gris); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Attribuer les voix du linguiste</h1>
+  <p>Écoutez chaque enregistrement et confirmez la phrase qu'il contient.</p>
+</header>
+<main>
+  <div class="aide">
+    Chaque enregistrement est <b>pré-attribué automatiquement</b> (ordre d'envoi et durée, ou reconnaissance vocale si <code>npm run asr</code> tourne).
+    <b>Écoutez, comparez avec la phrase affichée</b>, corrigez si besoin, puis <b>Valider</b>. Le moteur utilise aussitôt la voix validée, sans redémarrage.
+    Pour retirer une voix : choisir « ne pas utiliser » puis Valider.
+  </div>
+  <div class="barre">
+    <span class="compteur" id="compteur">…</span>
+    <button class="principal" id="tout">Valider toutes les phrases affichées</button>
+    <span class="meta" id="source"></span>
+  </div>
+  <div id="liste"></div>
+  <div class="doublons" id="doublons"></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+let data = null;
+
+async function load() {
+  $("#liste").innerHTML = '<p class="meta">Analyse des enregistrements…</p>';
+  data = await fetch("/v1/voix/inbox").then((r) => r.json());
+  render();
+}
+
+function render() {
+  const rows = data.rows;
+  const assigned = data.files.filter((f) => f.assigned).length;
+  $("#compteur").textContent = `${assigned} / ${data.files.length} enregistrement(s) validé(s) · script : ${assigned}/${rows.length} phrases couvertes`;
+  $("#source").textContent = data.asr ? "Pré-attribution : reconnaissance vocale (Whisper)" : "Pré-attribution : ordre d'envoi et durée — à vérifier à l'oreille";
+  if (!data.files.length) {
+    $("#liste").innerHTML = '<p>Aucun enregistrement en attente. Importez-les avec <code>npm run voix:convertir -- &lt;dossier ou zip&gt;</code>.</p>';
+    return;
+  }
+  $("#liste").innerHTML = data.files.map((f, i) => {
+    const current = f.assigned ?? f.suggestion?.key ?? "";
+    const doute = f.suggestion && f.suggestion.score < 0.7;
+    const options = [`<option value="">— ne pas utiliser —</option>`]
+      .concat(rows.map((r) => `<option value="${esc(r.key)}" ${r.key === current ? "selected" : ""}>${r.order}. ${esc(r.text.slice(0, 70))}${r.text.length > 70 ? "…" : ""}</option>`))
+      .join("");
+    return `<div class="ligne" data-i="${i}">
+      <div class="num">${i + 1}</div>
+      <div><audio controls preload="none" src="/v1/voix/inbox/${encodeURIComponent(f.name)}"></audio>
+        <div class="meta">${f.seconds} s · ${esc(f.name)}</div>
+        ${f.transcript ? `<div class="meta">Entendu : « ${esc(f.transcript)} »</div>` : ""}</div>
+      <div>
+        ${f.suggestion ? `<span class="badge ${doute ? "doute" : ""}">${doute ? "à vérifier" : "probable"} · ${Math.round(f.suggestion.score * 100)} %</span>` : '<span class="badge doute">aucune suggestion</span>'}
+        <select>${options}</select>
+        <div class="phrase">${esc(rows.find((r) => r.key === current)?.text ?? "")}</div>
+        <div class="etat">${f.assigned ? `<span class="ok">✔ voix active : ${esc(f.assigned)}</span> <button class="ecouter">▶ écouter dans le moteur</button>` : ""}</div>
+      </div>
+      <div><button class="valider">Valider</button></div>
+    </div>`;
+  }).join("");
+  document.querySelectorAll(".ligne").forEach((line) => {
+    const f = data.files[line.dataset.i];
+    const select = line.querySelector("select");
+    select.onchange = () => (line.querySelector(".phrase").textContent = rows.find((r) => r.key === select.value)?.text ?? "");
+    line.querySelector(".valider").onclick = () => assign(f, select.value, line);
+    line.querySelector(".ecouter")?.addEventListener("click", () => listen(f.assigned));
+  });
+  $("#doublons").textContent = data.duplicates.length
+    ? `Doublons écartés (même fichier envoyé deux fois) : ${data.duplicates.map((d) => d.name).join(" · ")}`
+    : "";
+}
+
+async function assign(f, key, line) {
+  const etat = line.querySelector(".etat");
+  etat.innerHTML = '<span class="meta">Conversion…</span>';
+  const r = await fetch("/v1/voix/assign", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: f.name, key }) });
+  const body = await r.json();
+  if (!r.ok) {
+    etat.innerHTML = `<span class="err">${esc(body.error)}</span>`;
+    return false;
+  }
+  for (const file of data.files) file.assigned = body.assigned[file.name] ?? null;
+  render();
+  return true;
+}
+
+async function listen(key) {
+  const row = data.rows.find((r) => r.key === key);
+  const r = await fetch("/v1/tts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lang: data.lang, parts: [{ key, text: row.text, fixed: true }] }) });
+  if (!r.ok) return alert((await r.json()).error);
+  new Audio(URL.createObjectURL(await r.blob())).play();
+}
+
+$("#tout").onclick = async () => {
+  if (!confirm("Valider la phrase affichée pour chaque enregistrement ? Écoutez-les d'abord : une phrase mal attribuée serait lue dans la démo.")) return;
+  $("#tout").disabled = true;
+  const lines = [...document.querySelectorAll(".ligne")];
+  for (const line of lines) {
+    const f = data.files[line.dataset.i];
+    const key = line.querySelector("select").value;
+    if ((f.assigned ?? "") !== key) {
+      await fetch("/v1/voix/assign", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: f.name, key: key || null }) });
+    }
+  }
+  $("#tout").disabled = false;
+  await load();
+};
+
+load();
+</script>
+</body>
+</html>

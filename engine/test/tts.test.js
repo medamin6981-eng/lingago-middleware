@@ -145,3 +145,19 @@ test("Voix du linguiste : trouvée par sa clé ET par son texte exact, gardée e
   assert.equal(rec.find("fr", { key: "menu.title", fixed: true, text: "x" }), null);
   assert.deepEqual(rec.summary(), { ha: 1, fr: 0, en: 0 });
 });
+
+test("Voix à attribuer : ordre d'envoi WhatsApp, alignement sur le script, transcription", async () => {
+  const { sendOrder, alignByOrder, matchTranscript, scriptRows } = await import("../src/tts/inbox.js");
+  const a = sendOrder("WhatsApp Audio 2026-11-28 at 00.14.51 (2).ogg");
+  const b = sendOrder("WhatsApp Audio 2026-11-28 at 00.14.51.ogg");
+  assert.equal(a[0], b[0]);
+  assert.ok(a[1] > b[1]);
+  const rows = scriptRows(new URL("../voix", import.meta.url).pathname, "ha");
+  assert.ok(rows.length >= 30 && rows[0].key === "menu.title");
+  // phrases courtes puis longue : l'alignement suit le script
+  const guess = alignByOrder([{ seconds: 2.4 }, { seconds: 2.6 }, { seconds: 10.8 }], rows);
+  assert.deepEqual(guess.map((g) => g.key), ["menu.title", "ask.amount.transfer", "fees.ask"]);
+  // transcription approximative (sans lettres crochetées) → bonne phrase
+  assert.equal(matchTranscript("an soke ma amala ba a cire kudi ba", rows).key, "cancelled");
+  assert.equal(matchTranscript("bonjour tout le monde", rows), null);
+});

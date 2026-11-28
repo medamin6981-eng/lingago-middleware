@@ -51,6 +51,9 @@ const tts = createTts({
 const asr = createAsr();
 const clips = createClipStore({ tts });
 const PLAYGROUND = fileURLToPath(new URL("../public/playground.html", import.meta.url));
+const VOIX_PAGE = fileURLToPath(new URL("../public/voix.html", import.meta.url));
+const { createInbox } = await import("./tts/inbox.js");
+const inbox = createInbox({ voixDir: process.env.TTS_RECORDINGS_DIR ?? fileURLToPath(new URL("../voix", import.meta.url)), asr });
 
 function send(res, status, body, type = "application/json; charset=utf-8") {
   res.writeHead(status, {
@@ -196,6 +199,29 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/v1/health") {
       return send(res, 200, { status: "ok", backend: backend.name });
+    }
+
+    // ---- Attribuer les voix du linguiste (page locale uniquement) -------------------
+    if (req.method === "GET" && url.pathname === "/voix") {
+      return send(res, 200, await readFile(VOIX_PAGE, "utf8"), "text/html; charset=utf-8");
+    }
+    if (req.method === "GET" && url.pathname === "/v1/voix/inbox") return send(res, 200, await inbox.list());
+    const inboxFile = url.pathname.match(/^\/v1\/voix\/inbox\/(.+)$/u);
+    if (req.method === "GET" && inboxFile) {
+      const buf = inbox.audio(decodeURIComponent(inboxFile[1]));
+      if (!buf) return send(res, 404, { error: "Fichier inconnu" });
+      const ext = inboxFile[1].split(".").pop().toLowerCase();
+      const mime = { ogg: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", webm: "audio/webm", aac: "audio/aac", flac: "audio/flac" }[ext] ?? "application/octet-stream";
+      res.writeHead(200, { "content-type": mime, "content-length": buf.length });
+      return res.end(buf);
+    }
+    if (req.method === "POST" && url.pathname === "/v1/voix/assign") {
+      const body = await readJson(req);
+      try {
+        return send(res, 200, { assigned: inbox.assign(String(body.name ?? ""), body.key ? String(body.key) : null) });
+      } catch (error) {
+        return send(res, 400, { error: error.message });
+      }
     }
 
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/playground")) {

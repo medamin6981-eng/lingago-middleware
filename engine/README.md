@@ -185,3 +185,4 @@ Reconnaissance vocale (une fois) : `~/safinum-voix/.venv/bin/pip install faster-
 - **Extension « Lingago Hausa »** : envoie les événements standard `word` et `sentence` (position du mot lu) à toute page qui lit avec la voix.
   Option **désactivée par défaut** : surligner le mot lu sur les pages du bac à sable (API CSS Custom Highlight : aucun texte de la page modifié).
 - **Voix du linguiste** : `npm run voix:convertir -- <dossier ou zip>` ; utilisées automatiquement, gardées en mémoire.
+  Fichiers au nom muet (notes vocales WhatsApp) : page **http://localhost:3000/voix** pour les écouter, vérifier la phrase pré-attribuée et valider.
