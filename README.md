@@ -1,9 +1,11 @@
-# Safinum Haoussa — équipe Lingago
+# Lingago middleware — équipe Lingago (ENSPD)
+
+Middleware linguistique multicanal (USSD, SMS, GAB, vocal, web, mobile) qui rend les services financiers accessibles en haoussa, français et anglais. SAFINUM Innovate Challenge 2026.
 
 > **Structure du dépôt**
 > - `engine/` : **finale** — couche linguistique multicanale (haoussa, français, anglais) branchée sur le bac à sable SAFINUM. Voir `engine/README.md` et `engine/CHANGELOG.md`.
 > - Racine (`manifest.json`, `content.js`…) : **présélection** — extension Chrome qui traduit une page web en haoussa (décrite ci-dessous).
-> - `Docs/` : documents de l'équipe.
+> - `Docs/` : documents de l'équipe — `Docs/presentations/` (pitch, présentation technique, mise à disposition des livrables) et `Docs/livrables/` (documentation technique Word et PDF, dossier des livrables, scénario de démonstration).
 
 
 Extension Chrome qui traduit en haoussa l'interface des services financiers en ligne (banque, mobile money, microfinance), sans toucher à leur code.
